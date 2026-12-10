@@ -13,7 +13,7 @@ rtk proxy mise run build
 
 [mise.toml](../mise.toml) 固定 Python 3.14.2、pipx 1.18.4、PlatformIO 6.2.0、RTK 1.1.0 和 actionlint 1.7.12；[requirements-dev.txt](../requirements-dev.txt) 固定 esptool 5.6.0 与 Pillow 12.1.0。ESP32 工具链和 Arduino 由 [platformio.ini](../platformio.ini) 的 Espressif32 6.10.0 管理，库版本为 M5Unified 0.2.19、M5GFX 0.2.27、M5PM1 1.0.6、M5IOE1 1.0.8。
 
-PlatformIO 使用当前用户的 `~/.platformio` 工具缓存，项目依赖位于 `.pio/libdeps/20_pokedex`。首次构建需要联网；完整生成数据随仓库提供，固件编译不需要下载原始图片。
+PlatformIO 使用当前用户的 `~/.platformio` 工具缓存，项目依赖位于 `.pio/libdeps/20_pokedex`。首次构建需要联网；完整生成数据随仓库提供，固件编译不需要下载原始图片。C152 的 `board_build.f_cpu` 固定为 160 MHz，保持 BMI270 50 Hz 采样。
 
 主机测试使用系统编译器，建议 Clang，可用 `CC`／`CXX` 指定。动画解码需要 zlib 头文件与链接库；渲染和模拟器还需要 SDL2 原生库及 `sdl2-config`，这些系统依赖不由 Python 或 PlatformIO 安装。当前实际验证环境是 macOS；其他系统应先核对编译器、SDL2 和 USB 串口支持。
 
@@ -92,7 +92,7 @@ rtk proxy mise run test-simulator-e2e -- --case progression --case isolation --c
 
 | 位置 | 职责 |
 | --- | --- |
-| [main.cpp](../firmware/apps/20_pokedex/main.cpp) | 设备输入、IMU、时钟、存档装配与测试模式切换时的 Runtime 重建；熄屏空闲时在下一次采样前 light sleep |
+| [main.cpp](../firmware/apps/20_pokedex/main.cpp) | 设备输入、IMU、时钟、存档装配与测试模式切换时的 Runtime 重建；熄屏及亮屏普通空闲时在下一次采样前 light sleep |
 | [runtime.cpp](../firmware/apps/20_pokedex/runtime.cpp) 及同名前缀文件 | 采样、页面、输入、省电和保存调度 |
 | [adventure.hpp](../firmware/apps/20_pokedex/adventure.hpp) 及同名前缀文件 | Engine 唯一修改玩法状态，提交与重试 |
 | [save_codec.cpp](../firmware/apps/20_pokedex/save_codec.cpp)、[file_store.cpp](../firmware/apps/20_pokedex/file_store.cpp) | 版本、语义校验、CRC、双槽和回读 |

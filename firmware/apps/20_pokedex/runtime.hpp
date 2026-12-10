@@ -94,8 +94,10 @@ class Runtime {
            screen_.page != Page::Viewer;
   }
   // A USB host keeps light sleep from dropping CDC.
-  bool pocketIdle() const {
-    return display_ == DisplayState::Asleep && !releaseGate_ && !platform_.vibrationActive() &&
+  bool lightSleepAllowed() const {
+    const bool idleDisplay = display_ == DisplayState::Asleep ||
+                             (display_ == DisplayState::Awake && idlePaceAllowed());
+    return idleDisplay && !releaseGate_ && !platform_.vibrationActive() &&
            !engine_.savePending() && !platform_.usbHostPresent();
   }
   uint32_t nextSampleMs(uint32_t now) const {
