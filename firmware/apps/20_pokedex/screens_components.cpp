@@ -1,6 +1,5 @@
 #include "screens.hpp"
 #include "board.hpp"
-#include "icons_generated.hpp"
 #include "scene_backgrounds_generated.hpp"
 #include "battle_presentation.hpp"
 #include <algorithm>
@@ -194,46 +193,6 @@ void Screens::warning(int cx, int cy, uint16_t color) {
   M5.Display.drawTriangle(cx, cy - 28, cx - 31, cy + 27, cx + 31, cy + 27, color);
   M5.Display.setTextDatum(middle_center); M5.Display.setFont(&fonts::efontCN_24);
   M5.Display.setTextColor(color); M5.Display.drawString("!", cx, cy + 11);
-}
-void Screens::thumbnail(uint16_t id, int x, int y, unsigned scale) {
-  if (!id || id > kSpeciesCount || !scale) return;
-  const auto& icon = data::kPokemonIcons[id - 1];
-  const int left = x - icon.width * int(scale) / 2;
-  const int top = y - icon.height * int(scale) / 2;
-  if (scale == 1) {
-    M5.Display.pushImage(left, top, icon.width, icon.height, icon.pixels, kTransparentKey);
-    return;
-  }
-  const size_t scaledWidth = size_t(icon.width) * scale;
-  if (scaledWidth <= sizeof(sceneRow_) / sizeof(sceneRow_[0])) {
-    for (unsigned row = 0; row < icon.height; ++row) {
-      const uint16_t* src = icon.pixels + row * icon.width;
-      uint16_t* dst = sceneRow_;
-      for (unsigned col = 0; col < icon.width; ++col, dst += scale)
-        std::fill_n(dst, scale, src[col]);
-      for (unsigned dy = 0; dy < scale; ++dy)
-        M5.Display.pushImage(left, top + int(row * scale + dy), int(scaledWidth), 1,
-                             sceneRow_, kTransparentKey);
-    }
-    return;
-  }
-  for (unsigned row = 0; row < icon.height; ++row)
-    for (unsigned col = 0; col < icon.width; ++col) {
-      const uint16_t color = icon.pixels[row * icon.width + col];
-      if (color != kTransparentKey)
-        M5.Display.fillRect(left + col * scale, top + row * scale, scale, scale, color);
-    }
-}
-void Screens::captureBadge(const Save& save, int x, int y) {
-  const auto& icon = data::kPokeBallIcon;
-  M5.Display.pushImage(x - icon.width / 2, y - icon.height / 2, icon.width, icon.height,
-                       icon.pixels, kTransparentKey);
-  char text[8];
-  snprintf(text, sizeof(text), "%u", capturedSpeciesCount(save));
-  M5.Display.setTextDatum(middle_left);
-  M5.Display.setFont(&fonts::Font2);
-  M5.Display.setTextColor(theme::kText);
-  M5.Display.drawString(text, x + icon.width / 2 + 8, y);
 }
 void Screens::encounterBadge(const Save& save, int x, int y, bool pressed) {
   const unsigned count = pendingEncounterCount(save);

@@ -8,13 +8,15 @@ using namespace adventure;
 using i18n::Text;
 void Screens::ballAt(int x, int y, float angle) {
   const auto& icon = data::kPokeBallIcon;
+  const auto* palette = reinterpret_cast<const lgfx::rgb565_t*>(icon.palette);
   if (std::fabs(angle) < 0.01f) {
-    M5.Display.pushImage(x - icon.width / 2, y - icon.height / 2,
-                         icon.width, icon.height, icon.pixels, kTransparentKey);
+    M5.Display.pushImage(x - icon.width / 2, y - icon.height / 2, icon.width, icon.height,
+                         icon.indices, 0, lgfx::palette_4bit, palette);
     return;
   }
   M5.Display.pushImageRotateZoom(float(x), float(y), icon.width / 2.0f, icon.height / 2.0f,
-                                 angle, 1.0f, 1.0f, icon.width, icon.height, icon.pixels, kTransparentKey);
+                                 angle, 1.0f, 1.0f, icon.width, icon.height,
+                                 icon.indices, 0, lgfx::palette_4bit, palette);
 }
 namespace {
 void star(int x, int y, int r, uint16_t color) {

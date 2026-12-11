@@ -25,9 +25,9 @@ E2E 入口为 `rtk proxy mise run test-simulator-e2e`，可加 `-- --case captur
 
 ## GitHub Actions
 
-[Simulator E2E 工作流](../.github/workflows/simulator-e2e.yml)在 PR、`main` 推送和手动触发时运行，并通过 `paths-ignore` 跳过纯文档、`README*`、`AGENTS.md`、`LICENSE` 与 `THIRD_PARTY_NOTICES.md` 变更。Ubuntu 24.04 使用 Clang、SDL2 和 Xvfb，mise 安装项目固定工具，缓存 PlatformIO／pip 依赖与 `.pio/host-build` 目标文件，再执行无筛选的 `mise run test-simulator-e2e`。CI 不构建或烧录设备固件。
+[Simulator E2E 工作流](../.github/workflows/simulator-e2e.yml)在 PR、`main` 推送和手动触发时运行，并通过 `paths-ignore` 跳过纯文档、`README*`、`AGENTS.md`、`LICENSE` 与 `THIRD_PARTY_NOTICES.md` 变更。两个独立 job 均在 Ubuntu 24.04 上使用 mise 安装项目固定工具，并复用 PlatformIO／pip 依赖缓存。E2E job 使用 Clang、SDL2 和 Xvfb，另缓存 `.pio/host-build` 目标文件，再执行无筛选的 `mise run test-simulator-e2e`。固件 job 安装 requirements 与 PlatformIO 项目依赖，执行 `build` 和 `check-startup-stack`，不烧录设备，也不上传固件或设备数据。
 
-测试成功或失败都会上传本次目录中的结果、事件、PNG 截图和测试存档（排除 `ready.fifo` 与中间 `.bmp`），artifact 名称为 `simulator-e2e-<run-id>-<attempt>`，保留 7 天。依赖或编译失败时可能尚无测试证据，原因见步骤日志。PR 更新会取消同一 PR 的旧运行。工作流通过 `rtk proxy mise run check-ci` 检查。
+E2E 测试成功或失败都会上传本次目录中的结果、事件、PNG 截图和测试存档（排除 `ready.fifo` 与中间 `.bmp`），artifact 名称为 `simulator-e2e-<run-id>-<attempt>`，保留 7 天。依赖或编译失败时可能尚无测试证据，原因见步骤日志。PR 更新会取消同一 PR 的旧运行。工作流通过 `rtk proxy mise run check-ci` 检查。
 
 ## 新功能与任务交付
 

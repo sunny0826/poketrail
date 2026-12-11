@@ -144,8 +144,9 @@ void Screens::encounterBanner(const ScreenState& s, const Save& v) {
   panelFrame(b, b.height / 2, s.selected == unsigned(MenuItem::Encounter),
              s.pressedIndex == int16_t(MenuItem::Encounter), theme::kGold);
   const auto& ball = data::kPokeBallIcon;
+  const auto* palette = reinterpret_cast<const lgfx::rgb565_t*>(ball.palette);
   M5.Display.pushImage(b.x + 34 - ball.width / 2, cy - ball.height / 2, ball.width, ball.height,
-                       ball.pixels, kTransparentKey);
+                       ball.indices, 0, lgfx::palette_4bit, palette);
   if (v.phase == Phase::ThrowReady) snprintf(text, sizeof(text), "%s", tr(Text::ResumeCatch));
   else snprintf(text, sizeof(text), tr(Text::ResumeEncounterCount), pendingEncounterCount(v));
   label(text, cx + 14, cy, b.width - 90, theme::kGold);

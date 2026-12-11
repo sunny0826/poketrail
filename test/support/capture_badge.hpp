@@ -10,7 +10,7 @@ inline bool iconAt(int x, int y) {
   const auto& icon = pokedex::data::kPokeBallIcon;
   for (unsigned row = 0; row < icon.height; ++row)
     for (unsigned col = 0; col < icon.width; ++col) {
-      const auto pixel = icon.pixels[row * icon.width + col];
+      const auto pixel = icon.pixel(row * icon.width + col);
       if (pixel != pokedex::kTransparentKey &&
           M5.Display.readPixel(x - icon.width / 2 + col, y - icon.height / 2 + row) != pixel)
         return false;

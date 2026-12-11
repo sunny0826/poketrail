@@ -40,7 +40,7 @@ rtk proxy mise run test-simulator-e2e
 
 仍须完成[相应专项检查](development.md#检查入口)、固件构建和必要的设备验收；纯文档不重建固件。下述 CI 自动触发不构成本地重复验收要求。
 
-[GitHub Actions](../.github/workflows/simulator-e2e.yml) 对涉及非文档文件的 PR、`main` 推送和手动运行执行全量 E2E（纯文档、README、AGENTS、许可与声明改动通过 `paths-ignore` 跳过）。工作流缓存 PlatformIO／pip 依赖与 `.pio/host-build` 目标文件，并上传 PNG 截图、结果与测试存档，保留 7 天；具体步骤见[开发指南](development.md#github-actions)。是否通过以对应提交的 Actions 结果为准。
+[GitHub Actions](../.github/workflows/simulator-e2e.yml) 对涉及非文档文件的 PR、`main` 推送和手动运行执行全量 E2E、ESP32-S3 固件构建及启动局部栈帧检查（纯文档、README、AGENTS、许可与声明改动通过 `paths-ignore` 跳过）。两个独立 job 复用 PlatformIO／pip 依赖缓存；E2E job 另缓存 `.pio/host-build` 目标文件，并上传 PNG 截图、结果与测试存档，保留 7 天。固件 job 不上传固件或设备数据；具体步骤见[开发指南](development.md#github-actions)。是否通过以对应提交的 Actions 结果为准。
 
 ## 自动检查覆盖
 
