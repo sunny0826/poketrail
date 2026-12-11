@@ -411,7 +411,6 @@ void loop() {
       unsigned(runtime->dimmed()), int(battery.percent), unsigned(battery.charge), (unsigned long)m.displayErrors);
   }
   const uint32_t wait = runtime->nextSampleMs(millis());
-  if (runtime->pocketIdle() && wait > 0 && c152::restUntilInput(wait)) return;
   uint32_t pauseMs = 1;
   if (!clockReplyPending() && Serial.available() <= 0 && !platform.vibrationActive()) {
     if (runtime->dimmed()) {
@@ -420,5 +419,6 @@ void loop() {
       pauseMs = wait > 0 ? std::min<uint32_t>(wait, 10u) : 1u;
     }
   }
+  if (pauseMs > 1 && runtime->lightSleepAllowed() && c152::restUntilInput(pauseMs)) return;
   delay(pauseMs);
 }
