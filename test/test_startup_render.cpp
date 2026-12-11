@@ -82,7 +82,7 @@ void thumbnailAndZeroAngleBallPixels() {
     unsigned outlinePreserved = 0;
     for (unsigned row = 0; row < icon.height; ++row) {
       for (unsigned col = 0; col < icon.width; ++col) {
-        const uint16_t expected = icon.pixels[row * icon.width + col];
+        const uint16_t expected = icon.pixel(row * icon.width + col);
         for (int dy = 0; dy < 2; ++dy) {
           for (int dx = 0; dx < 2; ++dx) {
             const uint16_t actual = M5.Display.readPixel(left + int(col) * 2 + dx,
@@ -131,7 +131,7 @@ void thumbnailAndZeroAngleBallPixels() {
         for (unsigned col = 0; col < ball.width; ++col) {
           const int px = left + int(col);
           const int py = top + int(row);
-          const uint16_t expected = ball.pixels[row * ball.width + col];
+          const uint16_t expected = ball.pixel(row * ball.width + col);
           const uint16_t actual = M5.Display.readPixel(px, py);
           check(actual != kTransparentKey, "zero-angle ball never leaks transparent key");
           if (expected != kTransparentKey) {

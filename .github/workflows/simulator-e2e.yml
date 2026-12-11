@@ -94,3 +94,34 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
+
+  firmware:
+    name: Firmware (ESP32-S3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
+
+      - name: Cache PlatformIO and Python dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps/20_pokedex
+            ~/.cache/pip
+          key: ${{ runner.os }}-deps-${{ hashFiles('platformio.ini', 'requirements-dev.txt') }}
+
+      - name: Install project dependencies
+        run: |
+          rtk proxy mise exec -- python3 -m pip install -r requirements-dev.txt
+          rtk proxy mise exec -- pio pkg install -e 20_pokedex
+
+      - name: Build firmware
+        run: rtk proxy mise run build
+
+      - name: Check startup stack
+        run: rtk proxy mise run check-startup-stack

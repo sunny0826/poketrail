@@ -32,16 +32,16 @@ def convert_png_independent(path):
 
 
 def parse_generated_arrays():
-    """从生成物解析像素数组与图标表，作为被测对象。"""
+    """从生成物解析调色板、packed indices 与图标表，作为被测对象。"""
     source = OUT_HEADER.with_suffix('.cpp').read_text(encoding='utf-8')
     arrays = {}
-    for match in re.finditer(r'const uint16_t (\w+)\[\] = \{(.*?)\};', source, re.S):
+    for match in re.finditer(r'const uint(?:8|16)_t (\w+)\[\] = \{(.*?)\};', source, re.S):
         name, body = match.groups()
-        arrays[name] = [int(token, 16) for token in re.findall(r'0x[0-9A-Fa-f]{4}', body)]
+        arrays[name] = [int(token, 16) for token in re.findall(r'0x[0-9A-Fa-f]+', body)]
     table = re.search(r'const Icon kPokemonIcons\[649\] = \{(.*?)\};', source, re.S)
-    entries = re.findall(r'\{(\d+), (\d+), (\w+)\}', table.group(1))
-    ball = re.search(r'const Icon kPokeBallIcon = \{(\d+), (\d+), (\w+)\};', source)
-    return arrays, entries, ball.groups()
+    entries = re.findall(r'\{(\d+), (\d+), (\w+), (\w+)\}', table.group(1))
+    ball = re.search(r'const Icon kPokeBallIcon = \{(\d+), (\d+), (\w+), (\w+)\};', source)
+    return arrays, entries, ball.groups() if ball else None
 
 
 def copy_icons_fixture(root):
@@ -110,26 +110,45 @@ class SourceAssetTests(unittest.TestCase):
 
 
 class GeneratedCodeTests(unittest.TestCase):
-    """生成物与固定来源 PNG 逐像素一致。"""
+    """生成物的 4-bit 索引经独立解码后与固定来源 PNG 逐像素一致。"""
 
     @classmethod
     def setUpClass(cls):
         cls.arrays, cls.entries, cls.ball = parse_generated_arrays()
 
-    def test_every_pokemon_array_matches_source_png(self):
+    def check_icon(self, entry, path):
+        size, pixels = convert_png_independent(path)
+        width, height, palette_name, indices_name = entry
+        self.assertEqual((int(width), int(height)), size)
+        palette = self.arrays[palette_name]
+        indices = self.arrays[indices_name]
+        expected_palette = [0xF81F]
+        for color in pixels:
+            if color not in expected_palette:
+                expected_palette.append(color)
+        self.assertEqual(palette, expected_palette)
+        self.assertEqual(palette[0], 0xF81F)
+        self.assertLessEqual(len(palette), 16)
+        self.assertEqual(len(indices), (len(pixels) + 1) // 2)
+        decoded = []
+        for index in range(len(pixels)):
+            packed = indices[index // 2]
+            palette_index = packed >> 4 if index % 2 == 0 else packed & 0x0F
+            self.assertLess(palette_index, len(palette))
+            decoded.append(palette[palette_index])
+        self.assertEqual(decoded, pixels)
+        if len(pixels) % 2:
+            self.assertEqual(indices[-1] & 0x0F, 0)
+
+    def test_every_pokemon_palette_and_indices_match_source_png(self):
         self.assertEqual(len(self.entries), 649)
         for number in range(1, POKEMON_COUNT + 1):
             with self.subTest(id=number):
-                size, pixels = convert_png_independent(CACHE_DIR / f'{number:04d}.png')
-                width, height, array = self.entries[number - 1]
-                self.assertEqual((int(width), int(height)), size)
-                self.assertEqual(self.arrays[array], pixels)
+                self.check_icon(self.entries[number - 1], CACHE_DIR / f'{number:04d}.png')
 
-    def test_poke_ball_array_matches_source_png(self):
-        width, height, array = self.ball
-        size, pixels = convert_png_independent(CACHE_DIR / 'poke-ball.png')
-        self.assertEqual((int(width), int(height)), size)
-        self.assertEqual(self.arrays[array], pixels)
+    def test_poke_ball_palette_and_indices_match_source_png(self):
+        self.assertIsNotNone(self.ball, 'poke-ball must reference a palette and packed indices')
+        self.check_icon(self.ball, CACHE_DIR / 'poke-ball.png')
 
 class ManifestRequirementTests(unittest.TestCase):
     """发布生成必须有来源清单；只有显式 --write-manifests 可重建。"""
@@ -194,6 +213,25 @@ class ManifestRequirementTests(unittest.TestCase):
 
 
 class GeneratorBehaviorTests(unittest.TestCase):
+    def test_packs_odd_pixel_count_with_zero_final_low_nibble(self):
+        import io
+        image = Image.new('RGBA', (3, 1))
+        image.putdata([(255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 0, 0)])
+        output = io.BytesIO()
+        image.save(output, format='PNG')
+        icon = build_icon(output.getvalue(), 'odd.png')
+        self.assertEqual(icon.get('palette'), (0xF81F, 0xF800, 0x07E0))
+        self.assertEqual(icon.get('indices'), bytes((0x12, 0x00)))
+
+    def test_rejects_more_than_16_colors_including_transparency(self):
+        import io
+        image = Image.new('RGBA', (18, 1))
+        image.putdata([(0, 0, 0, 0)] + [(red, 0, 0, 255) for red in range(8, 137, 8)])
+        output = io.BytesIO()
+        image.save(output, format='PNG')
+        with self.assertRaisesRegex(ValueError, '16 RGB565 colors'):
+            build_icon(output.getvalue(), 'too-many-colors.png')
+
     def test_rejects_opaque_pixel_on_transparent_key(self):
         import io
         output = io.BytesIO()

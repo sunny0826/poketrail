@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""离线生成宝可梦与精灵球静态缩略图：固定来源 PNG 转 RGB565 常量数组。
+"""离线生成宝可梦与精灵球静态缩略图：固定来源 PNG 转 RGB565 调色板与 4-bit 索引。
 
 平时完全离线：从 assets/sprites/icons 缓存读取并按 assets/icons-gen1.json
 至 assets/icons-gen5.json 核对 SHA256，任一清单缺失或哈希不符立即失败。首次或补图时使用 --download 显式联网下载，
@@ -64,20 +64,32 @@ def build_icon(data: bytes, name: str) -> dict:
     width, height = image.size
     if not (0 < width <= 64 and 0 < height <= 64):
         raise ValueError(f"{name}: unsupported canvas {width}x{height}")
-    pixels = []
+    palette = [TRANSPARENT_KEY]
+    color_indices = {TRANSPARENT_KEY: 0}
+    indices = []
     transparent = 0
     for r, g, b, a in image.convert("RGBA").get_flattened_data():
         if a < 128:
-            pixels.append(TRANSPARENT_KEY)
+            color = TRANSPARENT_KEY
             transparent += 1
         else:
             color = to_rgb565(r, g, b)
             if color == TRANSPARENT_KEY:
                 raise ValueError(f"{name}: opaque pixel collides with transparent key")
-            pixels.append(color)
+        if color not in color_indices:
+            if len(palette) == 16:
+                raise ValueError(f"{name}: more than 16 RGB565 colors including transparency")
+            color_indices[color] = len(palette)
+            palette.append(color)
+        indices.append(color_indices[color])
     if transparent == 0:
         raise ValueError(f"{name}: icon has no transparent pixels")
-    return dict(width=width, height=height, pixels=tuple(pixels),
+    packed = bytearray()
+    for offset in range(0, len(indices), 2):
+        high = indices[offset] << 4
+        low = indices[offset + 1] if offset + 1 < len(indices) else 0
+        packed.append(high | low)
+    return dict(width=width, height=height, palette=tuple(palette), indices=bytes(packed),
                 sha256=hashlib.sha256(data).hexdigest())
 
 def load_manifests() -> tuple[dict[int, dict], set[int]]:
@@ -152,7 +164,13 @@ namespace data {
 struct Icon {
   uint16_t width;
   uint16_t height;
-  const uint16_t* pixels;
+  const uint16_t* palette;
+  const uint8_t* indices;
+
+  uint16_t pixel(uint32_t index) const {
+    const uint8_t packed = indices[index >> 1];
+    return palette[(index & 1) ? (packed & 0x0F) : (packed >> 4)];
+  }
 };
 
 extern const Icon kPokemonIcons[649];
@@ -162,10 +180,10 @@ extern const Icon kPokeBallIcon;
 }  // namespace pokedex
 '''
 
-def emit_pixels(lines: list[str], ident: str, pixels: tuple[int, ...]) -> None:
-    lines.append(f'const uint16_t {ident}[] = {{')
-    for start in range(0, len(pixels), 12):
-        lines.append('    ' + ', '.join(f'0x{v:04X}' for v in pixels[start:start + 12]) + ',')
+def emit_array(lines: list[str], ident: str, value_type: str, values, digits: int) -> None:
+    lines.append(f'const {value_type} {ident}[] = {{')
+    for start in range(0, len(values), 12):
+        lines.append('    ' + ', '.join(f'0x{v:0{digits}X}' for v in values[start:start + 12]) + ',')
     lines.append('};')
 
 def generate_source(pokemon: list[dict], poke_ball: dict) -> str:
@@ -174,16 +192,18 @@ def generate_source(pokemon: list[dict], poke_ball: dict) -> str:
              'namespace pokedex {', 'namespace data {', 'namespace {']
     for icon in pokemon:
         lines.append(f'// #{icon["id"]}, {icon["width"]}x{icon["height"]}')
-        emit_pixels(lines, f'kIcon{icon["id"]:04d}Pixels', icon["pixels"])
+        emit_array(lines, f'kIcon{icon["id"]:04d}Palette', 'uint16_t', icon["palette"], 4)
+        emit_array(lines, f'kIcon{icon["id"]:04d}Indices', 'uint8_t', icon["indices"], 2)
     lines.append(f'// poke-ball, {poke_ball["width"]}x{poke_ball["height"]}')
-    emit_pixels(lines, 'kPokeBallPixels', poke_ball["pixels"])
+    emit_array(lines, 'kPokeBallPalette', 'uint16_t', poke_ball["palette"], 4)
+    emit_array(lines, 'kPokeBallIndices', 'uint8_t', poke_ball["indices"], 2)
     lines.extend(['}  // namespace', '', f'const Icon kPokemonIcons[{len(pokemon)}] = {{'])
     for icon in pokemon:
-        ident = f'kIcon{icon["id"]:04d}Pixels'
-        lines.append(f'    {{{icon["width"]}, {icon["height"]}, {ident}}},')
+        ident = f'kIcon{icon["id"]:04d}'
+        lines.append(f'    {{{icon["width"]}, {icon["height"]}, {ident}Palette, {ident}Indices}},')
     lines.extend(['};',
                   f'const Icon kPokeBallIcon = '
-                  f'{{{poke_ball["width"]}, {poke_ball["height"]}, kPokeBallPixels}};',
+                  f'{{{poke_ball["width"]}, {poke_ball["height"]}, kPokeBallPalette, kPokeBallIndices}};',
                   '}  // namespace data', '}  // namespace pokedex', ''])
     return '\n'.join(lines)
 
@@ -237,8 +257,9 @@ def main() -> int:
                             encoding='utf-8')
     OUT_HEADER.write_text(header, encoding='utf-8')
     OUT_HEADER.with_suffix('.cpp').write_text(source, encoding='utf-8')
-    total = sum(len(icon["pixels"]) for icon in pokemon) + len(poke_ball["pixels"])
-    print(f'{len(pokemon)} pokemon icons + poke-ball; {total * 2:,} pixel bytes')
+    total = sum(len(icon["indices"]) + 2 * len(icon["palette"])
+                for icon in [*pokemon, poke_ball])
+    print(f'{len(pokemon)} pokemon icons + poke-ball; {total:,} palette + 4-bit index bytes')
     return 0
 
 if __name__ == '__main__':
