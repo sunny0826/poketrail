@@ -32,9 +32,9 @@ void missAndFinish(Driver& d) {
 void scenarioEncounterPartner(Driver& d, const std::string& phase) {
   if (phase == "run") {
     d.walk(1);
-    d.check(d.save().phase == Phase::EncounterReady && d.save().encounterQueueSize > 0 &&
-            d.save().encounter.partner == 1 && d.save().encounterQueue[0].partner == 1,
-            "walking with Bulbasaur creates a current encounter and a queued encounter");
+    d.check(d.save().phase == Phase::EncounterReady && d.save().encounterQueueSize == 0 &&
+            d.save().encounter.partner == 1 && pendingEncounterCount(d.save()) == 1,
+            "walking with Bulbasaur creates one current encounter without a queue");
     progression_support::carry(d, 1, 4, "switch before battle");
     startWith(d, 4, "switched-charmander");
     d.winBattle();
@@ -46,14 +46,17 @@ void scenarioEncounterPartner(Driver& d, const std::string& phase) {
             "new process restores the won encounter with Charmander");
     d.check(d.screen().page == Page::Throw, "saved victory resumes on the throw page");
     missAndFinish(d);
-    d.check(d.save().encounter.id == 2 && d.save().encounter.partner == 1,
-            "FIFO promotes the encounter originally queued with Bulbasaur");
+    d.check(d.save().phase == Phase::Walking && d.save().encounter.id == 0,
+            "finishing the encounter returns to walking without a queued encounter");
     progression_support::carry(d, 0, 1, "carry evolution source");
-    progression_support::homeEvolution(d, 1, 2, "evolve before queued battle");
-    d.select(0); progression_support::finishEvolution(d, "evolve queued partner");
+    progression_support::homeEvolution(d, 1, 2, "evolve before next battle");
+    d.select(0); progression_support::finishEvolution(d, "evolve next partner");
     d.check(!owns(d.save(), 1) && d.save().partner == 2,
-            "queued encounter's original partner has evolved and left the roster");
-    startWith(d, 2, "queued-ivysaur");
+            "next encounter's carried partner has evolved and left the roster");
+    d.walkToEncounter();
+    d.check(d.save().encounter.id == 2 && d.save().encounter.partner == 2,
+            "new encounter binds the evolved carried partner");
+    startWith(d, 2, "next-ivysaur");
     d.tap(233, 35);
     d.until([&] { return d.screen().page == Page::Pause; }, 5000, "pause saves the battle");
     d.check(d.save().encounter.partner == 2, "paused encounter keeps its bound partner");

@@ -5,10 +5,10 @@ static void phases() {
     FileStore store(slots);Engine e(store);CHECK(e.begin()==CommandResult::Applied&&e.ready());const auto& s=e.view();
     CHECK(s.schema==kSchemaVersion&&slots.files[0]==original);
     CHECK(s.rewardBaseSteps==500&&availableBalls(s)==0&&s.captureCounts==old->captureCounts&&s.owned==old->owned);
-    CHECK(s.explorationSpent==s.totalSteps-s.explorationCredit&&s.encounterTarget>=kEncounterMinSteps&&s.encounterTarget<=kEncounterMaxSteps);
+    CHECK(s.explorationSpent<=s.totalSteps&&s.explorationCredit<=s.totalSteps-s.explorationSpent&&s.encounterTarget>=kEncounterMinSteps&&s.encounterTarget<=kEncounterMaxSteps);
     CHECK(s.progress[0].walked==0&&registered(s,1));
     CHECK(s.voidedLegacyCount==(kind==5||kind==6?1:0)&&s.legacyChargedCount==(kind==5||kind==6?0:1));
-    CHECK(s.explorationCredit==(kind==5||kind==6?500:0));
+    CHECK(s.explorationCredit==0);
     if(kind==5||kind==6)CHECK(s.phase==Phase::Resolved&&s.result==Result::MigrationRetired&&s.encounter.id==1);
     else if(kind==7)CHECK(s.phase==Phase::Walking&&s.encounter.id==0&&s.encounter.ruleVersion==kRuleVersion);
     else CHECK(s.encounter.ruleVersion==1&&s.encounter.id==1&&s.encounter.seed==old->encounter.seed);
@@ -28,7 +28,7 @@ static void failures() {
     CHECK(slots.files[0]==original);const auto candidate=slots.attempt;
     CHECK(e.begin()==CommandResult::SavePending);
     slots.before=slots.after=slots.readback=false;slots.cut=SIZE_MAX;
-    CHECK(e.retrySave()==CommandResult::Applied&&e.ready()&&e.view().explorationCredit==500);
+    CHECK(e.retrySave()==CommandResult::Applied&&e.ready()&&e.view().explorationCredit==0);
     CHECK(candidate==slots.files[1]);
     CHECK(slots.files[0]==original);
   }
@@ -36,7 +36,7 @@ static void failures() {
     Slots slots;slots.files[0]=legacy(6);slots.after=complete;slots.cut=complete?SIZE_MAX:100;
     {FileStore store(slots);Engine e(store);CHECK(e.begin()==CommandResult::StorageError);}
     slots.after=false;slots.cut=SIZE_MAX;FileStore store(slots);Engine e(store);CHECK(e.begin()==CommandResult::Applied);
-    CHECK(e.view().schema==kSchemaVersion&&e.view().explorationCredit==500&&e.view().voidedLegacyCount==1);
+    CHECK(e.view().schema==kSchemaVersion&&e.view().explorationCredit==0&&e.view().voidedLegacyCount==1);
   }
 }
 static void oldThrowsAndBase() {
@@ -53,34 +53,23 @@ static void oldThrowsAndBase() {
   MemoryStore empty;empty.disk=legacy(2);Engine zero(empty);CHECK(zero.begin()==CommandResult::Applied);
   CHECK(zero.giveUpCapture(1)==CommandResult::Applied&&zero.view().result==Result::Released&&zero.view().ballsSpent==0);
 }
-static void creditAndBoundary() {
-  for(unsigned count:{1u,20u})for(bool retire:{false,true}){
-    if(count==20&&retire)continue;
-    auto s=decoded(legacy(retire?5:0));total(*s,10000);s->nextEncounterId=count+1;s->encounter.id=count;
-    s->explorationCredit=10000-count*500;
-    MemoryStore store;store.disk=encoded(*s);Engine e(store);CHECK(e.begin()==CommandResult::Applied);
-    CHECK(e.view().explorationCredit==10000-(count-(retire?1:0))*500);
-    if(!retire)CHECK(e.retreat()==CommandResult::Applied);
-    CHECK(e.acknowledgeResult(count,17)==CommandResult::Applied);
-    if(count==20)CHECK(e.view().phase==Phase::Walking&&e.view().explorationCredit==0);
-    else {
-      CHECK(e.view().phase==Phase::Walking&&e.view().explorationCredit==10000-(count-(retire?1:0))*500);
-      CHECK(steps(e,1,1)==CommandResult::Applied);
-      CHECK(e.view().encounter.id==2&&e.view().encounter.ruleVersion==3&&e.view().encounter.legacyFreeAttempts==0);
-      CHECK(e.view().explorationSpent+e.view().explorationCredit==e.view().totalSteps);
-      CHECK(e.view().encounterTarget>=kEncounterMinSteps&&e.view().encounterTarget<=kEncounterMaxSteps);
-      CHECK(e.view().voidedLegacyCount==(retire?1:0));
-      CHECK(validate(e.view()));
-      auto corrupt=std::unique_ptr<Save>(new Save(e.view()));corrupt->encounter.ruleVersion=1;CHECK(!validate(*corrupt));
-      corrupt.reset(new Save(e.view()));corrupt->voidedLegacyCount=2;CHECK(!validate(*corrupt));
-    }
-  }
-  auto owned=decoded(legacy(4));owned->firstCapture[0]=Capture();owned->captureCounts[0]=0;
-  owned->encounter.species=2;owned->encounter.seed=0;while(throwRoll(owned->encounter,1,1)>=85)++owned->encounter.seed;
-  owned->encounter.attempts[0].roll=throwRoll(owned->encounter,1,1);owned->captureCounts[1]=1;setOwned(*owned,2);
-  Capture c;c.species=2;c.at.bootGeneration=1;c.at.totalSteps=500;owned->firstCapture[1]=owned->recent[0]=c;
-  MemoryStore store;store.disk=encoded(*owned);Engine e(store);CHECK(e.begin()==CommandResult::Applied);
-  CHECK(e.view().result==Result::Captured&&owns(e.view(),2)&&registered(e.view(),2)&&e.view().voidedLegacyCount==0);
+static void schema10Migration() {
+  auto s=fixture(1,3000);
+  s->schema=10; s->nextEncounterId=4; s->phase=Phase::EncounterReady;
+  s->explorationSpent=900; s->explorationCredit=2100;
+  s->encounter.id=1; s->encounter.species=4; s->encounter.partner=1;
+  s->encounter.route=Route::Kanto; s->encounter.seed=77;
+  s->encounterQueueSize=2;
+  for(size_t i=0;i<2;++i){auto& e=s->encounterQueue[i];e.id=2+i;e.species=i?13:10;e.partner=1;e.route=Route::Kanto;e.seed=100+i;}
+  CHECK(validate(*s));
+  MemoryStore store;store.disk=encoded(*s);Engine e(store);CHECK(e.begin()==CommandResult::Applied);
+  const Save& m=e.view();
+  CHECK(m.schema==kSchemaVersion&&m.schema==11&&m.encounterQueueSize==0);
+  CHECK(m.nextEncounterId==2&&m.encounter.id==1&&m.encounter.species==4);
+  CHECK(m.explorationCredit==0&&m.today.encounters==0&&validate(m));
+  auto walking=fixture(1,3000);walking->schema=10;walking->nextEncounterId=1;
+  MemoryStore ws;ws.disk=encoded(*walking);Engine we(ws);CHECK(we.begin()==CommandResult::Applied);
+  CHECK(we.view().schema==11&&we.view().explorationCredit==3000&&we.view().explorationSpent==0);
 }
 static std::vector<uint8_t> version2(uint16_t partner, uint64_t steps) {
   Save s; s.schema=2; s.route=Route::Forest; s.sequence=5; s.bootGeneration=1; s.starter=1; s.partner=partner;
@@ -201,7 +190,7 @@ static void schema9Upgrade() {
   o.firstCapture[3].at.bootGeneration = 1; o.firstCapture[3].at.totalSteps = 500;
   o.recent[0] = o.firstCapture[3]; o.recentSize = 1;
   o.today.dayKey = 20261101; o.history[0].dayKey = 20261031; o.historySize = 1;
-  o.clock.calibrated = true; o.clock.dayHighWater = 20261101;
+  o.clock.calibrated = true; o.clock.trusted = false; o.clock.dayHighWater = 20261101;
   o.clock.pending.active = true; o.clock.pending.transactionId = 5;
   o.clock.pending.targetUtcSeconds = 1793491200LL; o.clock.pending.targetDayKey = 20261101;
   o.explorationSpent = 1800; o.explorationCredit = 8700; o.nextEncounterId = 7; o.phase = Phase::Battle;
@@ -225,13 +214,13 @@ static void schema9Upgrade() {
       CHECK(e.ready() && slots.files[0] == s9 && slots.files[1].size() < 2500);
       CHECK(s.schema == kSchemaVersion && s.language == pokedex::i18n::Language::English && s.route == Route::Hoenn &&
             s.phase == Phase::EncounterReady && s.encounter.id == 4 && s.encounter.partner == 1 &&
-            s.encounterQueueSize == 2 && s.encounterQueue[1].species == hoenn[2] &&
+            s.encounterQueueSize == 0 &&
             s.firstCapture[3].route == Route::Cave && s.progress[0].spent == 7500 && s.clock.pending.transactionId == 5);
     }
     FileStore second(slots); Engine reboot(second);
     CHECK(reboot.begin() == CommandResult::Applied && reboot.view().schema == kSchemaVersion &&
-          reboot.view().language == pokedex::i18n::Language::English && reboot.view().encounterQueueSize == 2);
+          reboot.view().language == pokedex::i18n::Language::English && reboot.view().encounterQueueSize == 0);
   }
 }
-int main(){phases();failures();oldThrowsAndBase();creditAndBoundary();schema2Upgrade();mixedSlots();activityTail();
+int main(){phases();failures();oldThrowsAndBase();schema10Migration();schema2Upgrade();mixedSlots();activityTail();
   routeUpgrade();schema6Upgrade();schema9Upgrade();std::printf("migration: %u checks passed\n",checks);}

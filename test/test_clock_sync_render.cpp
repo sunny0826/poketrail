@@ -287,7 +287,9 @@ void manualAfterHostFailure() {
   FailWritePlatform p; setRtc(p, kOldUtc); Runtime r(store, p); start(r);
   check(resultIs(r.syncClockFromHost(400, kNowUtc, 480), "rtc"), "inject host RTC failure before manual recovery");
   frame(r, 6000);
-  openMenu(r, p); select(r, p, MenuItem::Settings); select(r, p, 0);
+  check(r.screen().page == Page::DateWelcome, "pending host transaction gates the device on the date page");
+  frame(r);
+  select(r, p, 0);
   check(r.screen().page == Page::Clock, "manual recovery uses the real clock page");
   p.failWrites = false;
   select(r, p, 7); frame(r, 1500);

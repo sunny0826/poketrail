@@ -2,15 +2,15 @@
 
 当前玩法见[玩法契约](walking-progression.md)，状态归属和验证矩阵见[状态与验收](walking-state.md)。
 
-下文按版本保留 schema3 起的迁移规则；schema1→2、schema2→3 的双槽选择、500／5000 步账式和发球规则见[早期存档迁移](save-migration-early.md)，只适用于那些历史版本。当前启动会在同一事务中继续升级到 schema10：目录扩容见 [schema5→6](#schema5-迁移到-schema6)，地区切换见 [schema6→7](#schema6-迁移到-schema7)，语言字段见 [schema7→8](#schema7-迁移到-schema8)，遭遇队列见 [schema8→9](#schema8-迁移到-schema9)，稀疏编码见 [schema9→10](#schema9-迁移到-schema10)，不会把中间版本单独写入存档。
+下文按版本保留 schema3 起的迁移规则；schema1→2、schema2→3 的双槽选择、500／5000 步账式和发球规则见[早期存档迁移](save-migration-early.md)，只适用于那些历史版本。当前启动会在同一事务中继续升级到 schema11：目录扩容见 [schema5→6](#schema5-迁移到-schema6)，地区切换见 [schema6→7](#schema6-迁移到-schema7)，语言字段见 [schema7→8](#schema7-迁移到-schema8)，遭遇队列见 [schema8→9](#schema8-迁移到-schema9)，稀疏编码见 [schema9→10](#schema9-迁移到-schema10)，每日遭遇计数与清队列见 [schema10→11](#schema10-迁移到-schema11)，不会把中间版本单独写入存档。
 
 ## schema3 迁移到 schema4
 
 schema3 存档在同一启动事务里确定性升级到 schema4：先按 v3 语义完整校验，再重建随机遭遇账目并切换到当前规则。codec 对 v4 在 payload 末尾追加 `encounterTarget`（下一场目标步数）与 `explorationSpent`（累计已扣探索步）两个字段；v1–v3 布局保持不变，`FileStore` 的 unknownHeader 同步接受 4。
 
-迁移账式：`explorationSpent = totalSteps - explorationCredit`，使 `spent + credit == totalSteps` 恒成立；这覆盖旧档按 5000 消耗的历史场次（每场实际扣除上界校验放宽到 5000）。首个 `encounterTarget` 由启动代与总步派生，落在 200–500 区间。总步、余额、捕获历史、培养账户和校时事务逐项保留，不退款、不追发。
+迁移账式：`explorationSpent = totalSteps - explorationCredit`，使 `spent + credit == totalSteps` 恒成立；这覆盖旧档按 5000 消耗的历史场次（每场实际扣除上界校验放宽到 5000）。首个 `encounterTarget` 由启动代与总步派生，落在历史 200–500 区间（新 schema11 建场才使用 1–5000）。总步、余额、捕获历史、培养账户和校时事务逐项保留，不退款、不追发。
 
-当前 `validCapture` 对捕获记录使用 200 总步下界，保留旧档的 500 步首捕；schema4 新场在创建时实际扣除 200–500 探索步的随机目标，不再按 5000 步建场。
+历史 schema4–10 的 `validCapture` 对捕获记录保留 200 总步下界，保留旧档的 500 步首捕；schema11 的 `validCapture` 允许 `totalSteps >= 1`。schema4 新场在创建时实际扣除 200–500 探索步的随机目标，不再按 5000 步建场。
 
 规则切换：`kRuleVersion` 升到 3。迁移把已有规则 2 遭遇的 `ruleVersion` 升到 3，之后的新遭遇直接以当前规则创建；已投的 attempt 保留自己的 `ruleVersion`，其存储的概率与 roll 继续按投球时点的表复算，validate 要求 `attempt.ruleVersion <= encounter.ruleVersion`。规则 3 起：普通 85/92/98、稀有 70/80/90；概率按 attempt 的版本分表校验。
 
@@ -78,8 +78,22 @@ schema10 保留内存结构、ruleVersion 3 与语义校验（`maxEncodedSize = 
 
 校验 schema9 后迁移仅将 `schema` 升至 10，原样保留账户、语言、地区、历史、当前场、队列、旧库存及校时事务。解码拒绝越界计数、非递增 ID、零/非法掩码、置位零载荷、截断与尾冗余（空档 880B、中盘 1,070B、649 全捕 49,325B、617 捕+32 队列 48,810B）。`FileStore` 新增槽位缓存（#78 阶段一）：`load()`／成功 `commit()` 记录 `synced`/`currentSlot`/`currentSequence`，仅未 pending 且序列合法时跳过预读，仍做 `prepare()`、交替写及回读/解码校验，出错或 `reset()` 即清 `synced` 回退 `scan()`；阶段三待实机测 `commit=`/`maxgap=` 后评估。
 
+## schema10 迁移到 schema11
+
+schema11 将 `kSchemaVersion` 升至 11，内存仍保持 649 种目录与 ruleVersion 3。线格式沿用 schema10 的固定前缀 + 变长数组（`historySize` ≤14、`recentSize` ≤32、`encounterQueueSize`）+ 按物种稀疏表，并在 `today` 与 `history[0..historySize-1]` 的 `DayBucket` 中序列化 `uint8_t encounters`（位于原 `complete` 之后），因此固定前缀增加 1 字节，`language` 偏移从 874 变为 **875**；schema1–10 的旧编解码与校验完整保留，schema11 的队列计数仍写入线格式但校验要求其为 0。
+
+schema11 校验要求：`encounterQueueSize == 0` 且队列槽全空；`encounterTarget` 在 `[1, 5000]`；`explorationSpent <= totalSteps`；`explorationCredit <= totalSteps - explorationSpent`；`explorationSpent >= legacyChargedCount * 500`；`modernSpent = explorationSpent - legacyChargedCount * 500 >= modern`；`validCapture` 允许 `totalSteps >= 1`；`DayBucket::encounters <= 2`，`dayKey == 0` 时必须为 0，schema ≤10 时必须为 0；`today.encounters` 不超过总遭遇数。历史 schema4–10 继续按 200–500 目标、`200 × modern <= modernSpent <= 5000 × modern` 与严格 `spent + credit == totalSteps` 校验。
+
+schema10→11 迁移先按 schema10 完整校验，再：
+
+- 若 `encounterQueueSize > 0`，清空全部 `encounterQueue` 槽，`nextEncounterId -= encounterQueueSize`，`encounterQueueSize = 0`，仅保留当前 `encounter`（保持 `e.id == nextEncounterId - 1`、`captures <= encounters`、`legacyBoundary <= encounters` 合法）。
+- 若 `phase != Walking`，将 `explorationCredit = 0`；Walking 旧档保留原探索余额。
+- `today.encounters` 与所有 `history[i].encounters` 保持 0，最后把 `schema` 写成 11 并通过 schema11 校验。
+
+账户、语言、地区、历史、当前场、旧库存、校时事务、捕获与培养数据均保留。schema11 固定前缀长度变化使空档为 881 字节；最大编码仍受 `maxEncodedSize = 51,200` 限制。写前、部分写、回读失败继续冻结同一候选重试；旧固件不能读取 schema11。
+
 ## 活动分支固件存档的兼容读取
 
-未合并的活动分支固件（legendary-ruins、dragon-trial）在 schema3 payload 末尾追加了 22 字节活动块，并可能持有超出普通池的当前遭遇：这些活动遭遇消耗遭遇 ID 但不消耗探索步，schema3 的固定扣步账式对它们不成立。解码器识别「schema3 + 恰好 22 字节尾部」的帧时跳过活动块；若当前遭遇不在普通池，就清空该遭遇、回到 Walking 并清空结果，然后由解码器就地升级 schema4、schema5，启动时再由 Engine 升级到 schema10。总步、培养账户、捕获历史与伙伴保留，活动进度（遗迹线索、试炼阶段）随尾部块一起丢弃。
+未合并的活动分支固件（legendary-ruins、dragon-trial）在 schema3 payload 末尾追加了 22 字节活动块，并可能持有超出普通池的当前遭遇：这些活动遭遇消耗遭遇 ID 但不消耗探索步，schema3 的固定扣步账式对它们不成立。解码器识别「schema3 + 恰好 22 字节尾部」的帧时跳过活动块；若当前遭遇不在普通池，就清空该遭遇、回到 Walking 并清空结果，然后由解码器就地升级 schema4、schema5，启动时再由 Engine 升级到 schema11。总步、培养账户、捕获历史与伙伴保留，活动进度（遗迹线索、试炼阶段）随尾部块一起丢弃。
 
-升级到 schema4 后仍须通过 v4 语义校验，再按上文进入 4 到 5 并通过 v5 校验。令 `modern = nextEncounterId - 1 - legacyChargedCount - voidedLegacyCount`、`modernSpent = explorationSpent - 500 × legacyChargedCount`，当前校验要求 `200 × modern <= modernSpent <= 5000 × modern`；这是累计账目区间，并非允许每场零消耗。已纳入测试的[活动固件字节样本](../../test/fixtures/progression/schema3-activity.bin)满足该区间，[迁移测试](../../test/test_migration.cpp)验证其 6293 总步、1293 探索余额、培养与伙伴保留。不能据此承诺任意活动分支存档都能迁移；未来活动格式需另订迁移契约。
+升级到 schema4 后仍须通过 v4 语义校验，再按上文进入 4 到 5 并通过 v5 校验。令 `modern = nextEncounterId - 1 - legacyChargedCount - voidedLegacyCount`、`modernSpent = explorationSpent - 500 × legacyChargedCount`，历史 schema4–10 校验要求 `200 × modern <= modernSpent <= 5000 × modern`；schema11 因探索可暂停与清队列仅要求 `modernSpent >= modern` 且 `explorationSpent <= totalSteps`。这是累计账目区间，并非允许每场零消耗。已纳入测试的[活动固件字节样本](../../test/fixtures/progression/schema3-activity.bin)满足迁移要求，[迁移测试](../../test/test_migration.cpp)验证其 6293 总步、1293 探索余额、培养与伙伴保留。不能据此承诺任意活动分支存档都能迁移；未来活动格式需另订迁移契约。

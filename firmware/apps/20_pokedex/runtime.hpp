@@ -229,7 +229,7 @@ class Runtime {
   DisplayState display_ = DisplayState::Awake;
   uint32_t wakeStarted_ = 0, wakeDelay_ = 0, lastBattery_ = 0;
   bool clockDeferred_ = true, dirty_ = true, releaseGate_ = false;
-  bool dateSkipped_ = false, graphicsReady_ = false;
+  bool graphicsReady_ = false;
   uint32_t startupStarted_ = 0, startupRendered_ = 0;
   bool startupActive_ = false;
 };

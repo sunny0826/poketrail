@@ -59,7 +59,7 @@ void mainMenuHub() {
   screenshot(runtime, "settings-page");
 
   MemoryStore waiting;
-  { Engine e(waiting); e.begin(); e.chooseStarter(1); step(e, 1, 5000); e.checkpoint(); }
+  { Engine e(waiting); e.begin(); e.chooseStarter(1); calibrateFixture(e); step(e, 1, 5000); e.checkpoint(); }
   Runtime encounter(waiting, platform); start(encounter); openMenu(encounter);
   check(rendered_text::contains("继续遭遇", theme::kGold, 78, 130), "waiting encounter banner names the resume action");
   screenshot(encounter, "menu-hub-encounter");
@@ -90,7 +90,7 @@ void touchToleranceAndHomeEvolve() {
   check(menu.screen().page == Page::Menu, "25px short drag does not activate a menu tile");
 
   MemoryStore evolvable;
-  { Engine e(evolvable); e.begin(); e.chooseStarter(1); step(e, 1, 7500); e.checkpoint(); }
+  { Engine e(evolvable); e.begin(); e.chooseStarter(1); calibrateFixture(e); step(e, 1, 7500); e.checkpoint(); }
   Runtime home(evolvable, platform); start(home);
   check(home.screen().page == Page::Home && homeEvolutionReady(home.engine()),
         "home evolve fixture starts ready on exploration");
@@ -183,6 +183,9 @@ void testPartialEquivalence() {
     c.advanceHome(1, 1900); ref.advanceHome(1, 1900); v(1900, &ref);
     step(e, 1, 7000); Save sv = e.view();
     setOwned(sv, 133); setRegistered(sv, 133); setOwned(sv, 4); setRegistered(sv, 4); setRegistered(sv, 25);
+    sv.phase = Phase::EncounterReady; sv.nextEncounterId = 2;
+    sv.explorationSpent = 300; sv.explorationCredit = 0;
+    sv.encounter.id = 1; sv.encounter.partner = 1; sv.encounter.route = Route::Kanto;
     sv.encounter.species = 25; sv.encounter.seed = 7;
     sv.captureCounts[0] = 1; sv.recentSize = 1; sv.recent[0].species = 1; sv.recent[0].route = Route::Kanto;
     sv.recent[0].at.bootGeneration = 1; sv.recent[0].at.totalSteps = 500; sv.firstCapture[0] = sv.recent[0];
@@ -248,9 +251,41 @@ void testPartialEquivalence() {
   for (uint32_t off : {100u,950u,2900u,3300u})
     verifyPartialEq(c, s, e, 1000 + off, "evo", nullptr, off == 3300u ? "evolution-partial-reveal" : nullptr);
 }
+void dailyLimitAndDateGate() {
+  MemoryStore store;
+  Save s; s.sequence = 1; s.bootGeneration = 1; s.starter = s.partner = 1;
+  s.rosterRevision = 1; setRegistered(s, 1); setOwned(s, 1); s.encounterTarget = 300;
+  s.clock.calibrated = true; s.clock.trusted = true; s.clock.offsetMinutes = 0;
+  s.clock.dayHighWater = 20261022;
+  s.clock.anchor.trusted = true; s.clock.anchor.utcSeconds = 1792670400LL;
+  s.clock.anchor.offsetMinutes = 0; s.clock.anchor.dayKey = 20261022;
+  s.clock.anchor.bootGeneration = 1; s.clock.anchor.calibrationEpoch = 0;
+  s.today.dayKey = 20261022; s.today.epoch = 0; s.today.complete = true; s.today.encounters = 2;
+  s.totalSteps = s.undatedSteps = 600; s.explorationSpent = 600; s.nextEncounterId = 3;
+  check(validate(s) && store.commit(s) == CommitStatus::Committed, "daily limit fixture commits");
+  HostPlatform platform; Runtime runtime(store, platform); start(runtime);
+  check(runtime.screen().page == Page::Home, "daily limit fixture opens home");
+  screenshot(runtime, "home-daily-limit-paused");
+  openMenu(runtime);
+  check(rendered_text::contains("今日遭遇已达上限 (2/2)", theme::kGold, 78, 130),
+        "daily limit banner replaces the countdown");
+  check(!rendered_text::contains("下次遭遇还差", theme::kMuted), "daily limit banner shows no misleading countdown");
+  screenshot(runtime, "menu-daily-limit");
+
+  MemoryStore blank;
+  Runtime firstBoot(blank, platform); start(firstBoot);
+  check(firstBoot.screen().page == Page::DateWelcome &&
+        menuCount(firstBoot.screen(), firstBoot.engine()) == 2,
+        "unknown time date gate offers only date and language");
+  check(rendered_text::contains("时间未知 · 设置前暂停全部功能", theme::kMuted) &&
+        !rendered_text::contains("跳过", theme::kText) && !rendered_text::contains("跳过", theme::kGold),
+        "date gate explains the pause and removes skip bypasses");
+  screenshot(firstBoot, "date-welcome-gate");
+}
 }
 int main() {
   c152::begin("MENU OUTPUT TEST"); longLabelsAndWarnings(); mainMenuHub(); touchToleranceAndHomeEvolve();
+  dailyLimitAndDateGate();
   testPartialEquivalence();
   std::printf("%u menu output checks, 0 failures\n", checks);
 }

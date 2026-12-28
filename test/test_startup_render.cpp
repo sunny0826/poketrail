@@ -19,7 +19,9 @@ bool advanceUntilDisplayChanges(Runtime& runtime, const std::vector<uint16_t>& i
 void starterAndEncounterFrameTiming() {
   {
     MemoryStore store; HostPlatform platform; Runtime runtime(store, platform); start(runtime);
-    select(runtime, 1);
+    select(runtime, 0);
+    check(runtime.screen().page == Page::Clock, "new game opens the date editor");
+    select(runtime, 7);
     check(runtime.screen().page == Page::Starter && runtime.screen().selected == 0,
           "new game reaches starter selection");
     const auto starterFrame0 = M5.Display.framebuffer();
@@ -44,6 +46,12 @@ void starterAndEncounterFrameTiming() {
     save.bootGeneration = 1; save.starter = save.partner = 1;
     setOwned(save, 1); setRegistered(save, 1); setRegistered(save, 25);
     save.rosterRevision = 1; save.encounterTarget = 300;
+    save.clock.calibrated = save.clock.trusted = true; save.clock.offsetMinutes = 0;
+    save.clock.dayHighWater = 20261022;
+    save.clock.anchor.trusted = true; save.clock.anchor.utcSeconds = 1792670400LL;
+    save.clock.anchor.offsetMinutes = 0; save.clock.anchor.dayKey = 20261022;
+    save.clock.anchor.bootGeneration = 1; save.clock.anchor.calibrationEpoch = 0;
+    save.today.dayKey = 20261022; save.today.epoch = 0; save.today.complete = true;
     save.totalSteps = save.undatedSteps = 500; save.explorationSpent = 500;
     save.nextEncounterId = 2;
     save.phase = Phase::EncounterReady;
@@ -68,7 +76,8 @@ void starterAndEncounterFrameTiming() {
 void thumbnailAndZeroAngleBallPixels() {
   {
     MemoryStore store; HostPlatform platform; Runtime runtime(store, platform); start(runtime);
-    select(runtime, 1);
+    select(runtime, 0);
+    select(runtime, 7);
     select(runtime, 0);
     openMenu(runtime);
     select(runtime, MenuItem::Partner);
@@ -108,6 +117,12 @@ void thumbnailAndZeroAngleBallPixels() {
     save.bootGeneration = 1; save.starter = save.partner = 1;
     setOwned(save, 1); setRegistered(save, 1);
     save.rosterRevision = 1; save.encounterTarget = 300;
+    save.clock.calibrated = save.clock.trusted = true; save.clock.offsetMinutes = 0;
+    save.clock.dayHighWater = 20261022;
+    save.clock.anchor.trusted = true; save.clock.anchor.utcSeconds = 1792670400LL;
+    save.clock.anchor.offsetMinutes = 0; save.clock.anchor.dayKey = 20261022;
+    save.clock.anchor.bootGeneration = 1; save.clock.anchor.calibrationEpoch = 0;
+    save.today.dayKey = 20261022; save.today.epoch = 0; save.today.complete = true;
     save.totalSteps = save.undatedSteps = 5000; save.explorationSpent = 5000;
     save.nextEncounterId = 2;
     save.phase = Phase::ThrowReady; save.result = Result::Won;

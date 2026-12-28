@@ -45,7 +45,7 @@ unsigned menuCount(const ScreenState& s, const Engine& e) {
     case Page::Menu: return kMenuItemCount;
     case Page::CarriedPartner: return e.view().partner ? 2 + e.evolutionView(e.view().partner).count : 1;
     case Page::Settings: return 3;
-    case Page::DateWelcome: return 4;
+    case Page::DateWelcome: return 2;
     case Page::Starter: return 4;
     case Page::Routes: return kRegionCount + 1;
     case Page::Partners: {

@@ -41,7 +41,7 @@ void Screens::home(const ScreenState& s, const Engine& e, uint32_t now) {
       M5.Display.drawCircle(233, 133, 29, theme::kGold);
       M5.Display.drawLine(233, 111, 233, 133, theme::kGold);
       M5.Display.drawLine(233, 133, 249, 142, theme::kGold);
-      line(tr(Text::SkipKeepsSteps), 182, theme::kMuted);
+      line(tr(Text::TimeRequired), 182, theme::kMuted);
       break;
     case Page::Starter:
       title(tr(Text::ChooseStarter), tr(Text::StarterOnce), theme::kGold);
@@ -139,7 +139,7 @@ void Screens::drawLanguageRow(const ScreenState& s, const Engine&, unsigned inde
 }
 void Screens::drawMenuRow(const ScreenState& s, const Engine& e, unsigned index, int top) {
   static const Text kSettings[] = {Text::DateTime, Text::LanguageMenu, Text::Back};
-  static const Text kDate[] = {Text::SetDateTime, Text::SkipDateTime, Text::BrowsePokedex, Text::LanguageMenu};
+  static const Text kDate[] = {Text::SetDateTime, Text::LanguageMenu};
   static const Text kRoutes[] = {Text::RouteKanto, Text::RouteJohto, Text::RouteHoenn,
                                  Text::RouteSinnoh, Text::RouteUnova, Text::Back};
   static const Text kEncounter[] = {Text::StartBattle, Text::CapturePractice, Text::SwitchPartner, Text::BattleLater};
@@ -235,7 +235,7 @@ void Screens::drawHomeGroup(const ScreenState& s, const Engine& e, uint32_t now,
           clearRegion(70, 68, 328, 22, theme::kBackground);
           if (v.clock.pending.active) fitLine(tr(Text::ClockPending), 80, 300, theme::kGold, false);
         }
-        updateListRows(s, e, menu_layout::kTop, true, 4, &Screens::drawMenuRow);
+        updateListRows(s, e, menu_layout::kTop, true, 2, &Screens::drawMenuRow);
         break;
       case Page::Starter: {
         const uint16_t ids[] = {1, 4, 7};

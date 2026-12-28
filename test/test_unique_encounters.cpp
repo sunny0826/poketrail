@@ -19,39 +19,37 @@ static std::unique_ptr<Save> collection(uint16_t missing = 0) {
 static void failedEncountersRemain() {
   auto s = collection(4); MemoryStore store; store.disk = encoded(*s);
   Engine e(store); CHECK(e.begin() == CommandResult::Applied);
-  CHECK(steps(e, 1, 1) == CommandResult::Applied && e.view().encounter.species == 4);
+  walkToEncounter(e, 1);
+  CHECK(e.view().encounter.species == 4);
   CHECK(e.retreat() == CommandResult::Applied);
-  CHECK(steps(e, 5000, 1) == CommandResult::Applied);
   CHECK(e.acknowledgeResult(e.view().encounter.id, 7) == CommandResult::Applied);
-  CHECK(e.view().phase == Phase::Walking);
-  CHECK(steps(e, 1, 1) == CommandResult::Applied);
-  CHECK(e.view().encounter.species == 4 && e.view().captureCounts[3] == 0);
+  advanceDay(e);
+  walkToEncounter(e, 1);
   CHECK(e.startBattle(0) == CommandResult::Applied);
   CHECK(e.tick(30000, clockFor(e)) == CommandResult::Applied && e.view().result == Result::Lost);
-  CHECK(steps(e, 5000, 1) == CommandResult::Applied);
   CHECK(e.acknowledgeResult(e.view().encounter.id, 7) == CommandResult::Applied);
-  CHECK(e.view().phase == Phase::Walking);
-  CHECK(steps(e, 1, 1) == CommandResult::Applied);
-  CHECK(e.view().encounter.species == 4); win(e);
+  advanceDay(e);
+  walkToEncounter(e, 1); win(e);
   for (uint8_t attempt = 1; attempt <= 2; ++attempt) {
     CHECK(e.beginThrow(AttemptKey(e.view().encounter.id, attempt), 0) == CommandResult::Applied);
     CHECK(e.tick(e.throwView().targetMs + 181, clockFor(e)) == CommandResult::Applied);
   }
   CHECK(e.view().result == Result::Escaped && e.view().captureCounts[3] == 0);
-  CHECK(steps(e, 5000, 1) == CommandResult::Applied);
   CHECK(e.acknowledgeResult(e.view().encounter.id, 7) == CommandResult::Applied);
-  CHECK(e.view().phase == Phase::Walking);
-  CHECK(steps(e, 1, 1) == CommandResult::Applied); win(e);
+  advanceDay(e);
+  walkToEncounter(e, 1); win(e);
   CHECK(e.giveUpCapture(e.view().encounter.id) == CommandResult::Applied);
   CHECK(e.view().captureCounts[3] == 0 && remainingEncounters(e.view(), Route::Kanto) == 0);
   CHECK(e.acknowledgeResult(e.view().encounter.id, 7) == CommandResult::Applied);
-  CHECK(e.view().phase == Phase::Walking);
-  CHECK(steps(e, 1, 1) == CommandResult::Applied);
+  advanceDay(e);
+  walkToEncounter(e, 1);
   CHECK(e.view().encounter.species == 4);
+  std::puts("PASS failed encounters remain available across days");
 }
 static void captureRetry() {
   auto s = collection(4); MemoryStore store; store.disk = encoded(*s);
   Engine e(store); CHECK(e.begin() == CommandResult::Applied);
+  trustClock(e);
   uint32_t seed = 0; Encounter encounter; encounter.id = e.view().nextEncounterId;
   for (;; ++seed) { encounter.seed = seed; if (throwRoll(encounter, 1, kRuleVersion) < 98) break; }
   StepEvent step; step.batchId = 1; step.partner = 1; step.clock = clockFor(e);
@@ -116,7 +114,7 @@ static void pendingOldDuplicate() {
     CHECK(capturedSpeciesCount(e.view()) == speciesBefore);
     CHECK(e.view().ballsSpent == (schema == 1 ? 0 : s->ballsSpent));
     CHECK(e.view().encounter.usedBalls == s->encounter.usedBalls);
-    CHECK(e.view().explorationCredit == s->explorationCredit && e.view().nextEncounterId == s->nextEncounterId);
+    CHECK(e.view().explorationCredit == 0 && e.view().nextEncounterId == s->nextEncounterId);
     CHECK(e.beginThrow(AttemptKey(s->encounter.id, s->encounter.usedBalls + 1), 0) == CommandResult::InvalidPhase);
     Engine restart(store); CHECK(restart.begin() == CommandResult::Applied);
     CHECK(restart.view().result == Result::Released && restart.view().captureCounts[0] == 3);

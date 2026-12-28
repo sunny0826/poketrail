@@ -68,14 +68,14 @@ void Engine::updateAchievements(Save& s, const ClockReading& r) {
     }
   }
 }
-bool Engine::applyStep(Save& s, const StepEvent& e) {
+bool Engine::applyStep(Save& s, const StepEvent& e, uint32_t seed) {
   if (e.batchId <= s.lastStepBatch) return false;
   s.lastStepBatch = e.batchId;
-  if (s.totalSteps == UINT64_MAX || s.explorationCredit == UINT64_MAX ||
+  if (s.totalSteps == UINT64_MAX ||
       (e.partner && s.progress[e.partner - 1].walked == UINT64_MAX)) {
     s.stepsIncomplete = true; return true;
   }
-  ++s.totalSteps; ++s.explorationCredit;
+  ++s.totalSteps;
   bool mandatory = (s.totalSteps - s.rewardBaseSteps) % 1000 == 0;
   if (e.partner) {
     SpeciesProgress& progress = s.progress[e.partner - 1]; ++progress.walked;
@@ -112,6 +112,17 @@ bool Engine::applyStep(Save& s, const StepEvent& e) {
   if (!day) eventClock.trusted = false;
   updateAchievements(s, eventClock);
   mandatory = mandatory || s.totalSteps == 10000 || s.totalSteps == 50000 || s.totalSteps == 100000;
+  const bool canExplore = dated && day && clockKnown(s) && s.phase == Phase::Walking &&
+                          s.today.encounters < kDailyEncounterLimit;
+  if (canExplore) {
+    if (s.explorationCredit == UINT64_MAX) { s.stepsIncomplete = true; mandatory = true; }
+    else {
+      ++s.explorationCredit;
+      if (day == &s.today && s.starter && s.explorationCredit >= s.encounterTarget &&
+          s.encounterTarget >= kEncounterMinSteps && s.encounterTarget <= kEncounterMaxSteps &&
+          createEncounter(s, seed)) mandatory = true;
+    }
+  }
   return mandatory;
 }
 CommandResult Engine::flushSteps() {
@@ -119,9 +130,8 @@ CommandResult Engine::flushSteps() {
   if (!queueSize_ && !overflow_) return CommandResult::Duplicate;
   stage(); bool mandatory = overflow_;
   if (overflow_) { candidate_.stepsIncomplete = true; candidate_.today.complete = false; }
-  for (size_t i = 0; i < queueSize_; ++i) mandatory = applyStep(candidate_, queue_[i]) || mandatory;
   const uint64_t oldNextId = candidate_.nextEncounterId;
-  createEncounter(candidate_, queueSeed_);
+  for (size_t i = 0; i < queueSize_; ++i) mandatory = applyStep(candidate_, queue_[i], queueSeed_) || mandatory;
   mandatory = mandatory || oldNextId != candidate_.nextEncounterId;
   queueSize_ = 0; overflow_ = false;
   if (mandatory) return submit();

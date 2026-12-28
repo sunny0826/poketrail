@@ -26,6 +26,7 @@ inline bool emptyEncounter(const Encounter& e) {
 inline bool validQueue(const Save& s) {
   if (s.encounterQueueSize > s.encounterQueue.size() ||
       (s.schema < 9 && s.encounterQueueSize) ||
+      (s.schema >= 11 && s.encounterQueueSize) ||
       (s.phase == Phase::Walking && s.encounterQueueSize) ||
       s.encounterQueueSize >= s.nextEncounterId) return false;
   for (size_t i = 0; i < s.encounterQueue.size(); ++i) {

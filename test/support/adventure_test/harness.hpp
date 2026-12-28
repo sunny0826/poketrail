@@ -43,13 +43,19 @@ static ClockReading reading(const Engine& e, int64_t utc, uint32_t ms, bool trus
 }
 struct World {
   MemoryStore store; Engine e; uint32_t now = 1000; int64_t base = 1792627200LL;
+  bool clockTrusted = true;
   World(bool calibrated = false) : e(store) {
     CHECK(e.begin() == CommandResult::Applied);
     CHECK(e.chooseStarter(1) == CommandResult::Applied);
     if (calibrated) calibrate();
   }
   ClockReading clock(bool trusted = true) {
-    return reading(e, base + now / 1000, now, trusted, e.view().clock.calibrated ? e.view().clock.offsetMinutes : 480);
+    return reading(e, base + now / 1000, now, trusted && clockTrusted,
+                   e.view().clock.calibrated ? e.view().clock.offsetMinutes : 480);
+  }
+  void nextDay() {
+    now += 86400000u;
+    CHECK(e.observeClock(clock()) == CommandResult::Applied);
   }
   void calibrate(ClockChangeMode mode = ClockChangeMode::Normal, int16_t offset = 480) {
     ClockReading r = clock(); r.offsetMinutes = offset;
@@ -65,7 +71,8 @@ struct World {
     }
   }
   void walkToEncounter(uint32_t seed = 1) {
-    while (e.view().phase == Phase::Walking) steps(1, seed);
+    for (unsigned guard = 0; guard < 6000 && e.view().phase == Phase::Walking; ++guard)
+      steps(1, seed);
     CHECK(e.view().phase == Phase::EncounterReady);
   }
   void win() {

@@ -12,7 +12,7 @@ void english(Driver& d, const char* text, uint16_t color = theme::kText) {
 void openLanguage(Driver& d) {
   if (d.screen().page == Page::Menu) d.select(MenuItem::Settings);
   const Page source = d.screen().page;
-  const unsigned item = source == Page::DateWelcome ? 3 : source == Page::Error ? 2 : 1;
+  const unsigned item = source == Page::DateWelcome ? 1 : source == Page::Error ? 2 : 1;
   d.select(item);
   d.check(d.screen().page == Page::Language && menuCount(d.screen(), d.runtime().engine()) == 3,
           "real keys open three language choices");
@@ -26,21 +26,20 @@ void normalJourney(Driver& d, const std::string& phase) {
   if (phase == "new") {
     d.check(d.screen().page == Page::DateWelcome && d.runtime().language() == Language::Chinese,
             "blank save starts Chinese before starter selection");
-    d.swipe(320, 140);
-    d.check(d.screen().selected == 3, "welcome language entry is reachable on its second page");
     d.shot("welcome-language-page");
-    d.tap(233, 238);
-    d.check(d.screen().page == Page::Language, "touch opens welcome language entry");
+    openLanguage(d);
     choose(d, Language::English); english(d, "Language");
     d.shot("language-english");
     d.select(2);
-    d.check(d.screen().page == Page::DateWelcome && d.screen().selected == 3,
-            "Back restores welcome page and selection");
+    d.check(d.screen().page == Page::DateWelcome && d.screen().selected == 1,
+            "Back restores welcome selection");
     openLanguage(d); d.back();
-    d.check(d.screen().page == Page::DateWelcome && d.screen().selected == 3,
+    d.check(d.screen().page == Page::DateWelcome && d.screen().selected == 1,
             "top back restores welcome language entry");
-    d.select(1);
-    d.check(d.screen().page == Page::Starter, "English welcome continues to starter");
+    d.select(0);
+    d.check(d.screen().page == Page::Clock, "welcome date entry opens clock editor");
+    d.select(7);
+    d.until([&] { return d.screen().page == Page::Starter; }, 4000, "English welcome continues to starter");
     english(d, "Choose your starter"); d.shot("english-starter"); d.select(0);
     d.check(d.screen().page == Page::Home && d.save().starter == 1, "English starter selection persists");
     english(d, "Bulbasaur"); d.shot("english-home");
@@ -112,7 +111,11 @@ void migration(Driver& d, const std::string& phase) {
           "frozen schema7 byte fixture retains region, ownership and training accounts");
   d.check(d.runtime().language() == (phase == "schema7" ? Language::Chinese : Language::English),
           "historical bytes default Chinese; later English choice survives restart");
-  if (phase == "schema7") { d.homeMenu(); openLanguage(d); choose(d, Language::English); }
+  if (phase == "schema7") {
+    if (d.screen().page == Page::DateWelcome) { d.select(0); d.select(7); d.frames(); }
+    d.check(d.screen().page == Page::Home, "schema7 starter reaches home after date setup");
+    d.homeMenu(); openLanguage(d); choose(d, Language::English);
+  }
   d.shot("language-schema7"); d.state("language-final"); d.close();
 }
 }

@@ -93,6 +93,15 @@ void Driver::walk(unsigned steps) {
   until([&] { return save().totalSteps >= target; }, steps * 600 + 20000, "walking counted by detector");
   press(SDL_SCANCODE_W); press(SDL_SCANCODE_TAB); advance(200); wake();
 }
+void Driver::walkToEncounter() {
+  for (unsigned guard = 0; guard < 4 && save().phase == Phase::Walking; ++guard) {
+    const auto& s = save();
+    const uint64_t remaining = s.encounterTarget > s.explorationCredit
+        ? s.encounterTarget - s.explorationCredit : 1;
+    walk(unsigned(remaining));
+  }
+  check(save().phase == Phase::EncounterReady, "walking reaches an encounter");
+}
 void Driver::focusLost(bool hostWindow) {
   event("focus-lost", hostWindow ? "host-window" : "synthetic");
   SDL_Event e = {}; e.type = SDL_WINDOWEVENT;

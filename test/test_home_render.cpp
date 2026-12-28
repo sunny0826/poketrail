@@ -93,6 +93,12 @@ void commitEncounter(MemoryStore& store, Route route) {
   s.bootGeneration = 1; s.starter = s.partner = 1;
   setOwned(s, 1); setRegistered(s, 1); setRegistered(s, 25);
   s.rosterRevision = 1; s.encounterTarget = 300;
+  s.clock.calibrated = true; s.clock.trusted = true; s.clock.offsetMinutes = 0;
+  s.clock.dayHighWater = 20261022;
+  s.clock.anchor.trusted = true; s.clock.anchor.utcSeconds = 1792670400LL;
+  s.clock.anchor.offsetMinutes = 0; s.clock.anchor.dayKey = 20261022;
+  s.clock.anchor.bootGeneration = 1; s.clock.anchor.calibrationEpoch = 0;
+  s.today.dayKey = 20261022; s.today.epoch = 0; s.today.complete = true;
   s.totalSteps = s.undatedSteps = 5000; s.explorationSpent = 5000;
   s.nextEncounterId = 2; s.phase = Phase::EncounterReady;
   s.encounter.id = 1; s.encounter.species = 25; s.encounter.partner = 1; s.encounter.route = route;
@@ -147,12 +153,16 @@ void datesAndLiveSteps() {
   screenshot(runtime, "home-today-complete-live");
   savePng("home-today-complete-live");
   platform.valid = false; idle(runtime, 1100);
-  check(rendered_text::contains("今日 --", theme::kText), "RTC loss hides the retained stale day number");
-  screenshot(runtime, "home-today-stale-hidden");
+  check(runtime.screen().page == Page::DateWelcome &&
+        rendered_text::contains("时间未知 · 设置前暂停全部功能", theme::kMuted),
+        "RTC loss blocks gameplay on the date gate");
+  screenshot(runtime, "date-gate-rtc-lost");
   platform.valid = true; idle(runtime, 1100);
-  check(rendered_text::contains("今日已记录", theme::kMuted), "recovered day is visibly partial");
+  check(runtime.screen().page == Page::Home &&
+        rendered_text::contains("今日已记录", theme::kMuted), "recovered day is visibly partial");
   platform.utc -= 300; idle(runtime, 1100);
-  check(rendered_text::contains("今日 --", theme::kText), "backward RTC anomaly cannot present the retained bucket as today");
+  check(runtime.screen().page == Page::DateWelcome,
+        "backward RTC anomaly returns to the date gate");
 }
 void maximumToday() {
   MemoryStore store; ClockPlatform platform; platform.utc = 1792670400LL; calibrated(store, platform);

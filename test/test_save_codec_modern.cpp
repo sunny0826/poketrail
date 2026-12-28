@@ -163,6 +163,7 @@ static void setEnc(Encounter& e, uint64_t id, uint16_t sp, uint16_t p, Route r, 
 }
 static std::vector<uint8_t> buildFull649(bool withQueue) {
   std::unique_ptr<Save> s(new Save);
+  s->schema = 10;
   s->sequence = 100; s->bootGeneration = 1; s->starter = 1; s->partner = 2; s->rosterRevision = 2;
   s->encounterTarget = 400; s->totalSteps = s->undatedSteps = 1000000;
   auto& le = s->lastEvolution; le.request.from = 1; le.request.to = 2; le.request.rosterRevision = 1;
@@ -204,7 +205,7 @@ static std::vector<uint8_t> buildFull649(bool withQueue) {
 }
 static void schema10SparseFormat() {
   using pokedex::i18n::Language;
-  Save zh; zh.sequence = 1; zh.bootGeneration = 1; zh.encounterTarget = 300;
+  Save zh; zh.schema = 10; zh.sequence = 1; zh.bootGeneration = 1; zh.encounterTarget = 300;
   Save en = zh; en.language = Language::English;
   const auto zhBytes = encode(zh), enBytes = encode(en);
   CHECK(zhBytes.size() == enBytes.size() && zhBytes.size() < 900);
@@ -215,6 +216,7 @@ static void schema10SparseFormat() {
   CHECK(codec::decode(enBytes.data(), enBytes.size(), emptyBack) == codec::DecodeStatus::Ok && encode(emptyBack) == enBytes);
 
   std::unique_ptr<Save> mid(new Save);
+  mid->schema = 10;
   mid->sequence = 42; mid->bootGeneration = 3; mid->starter = mid->partner = 1;
   mid->route = Route::Johto; mid->language = Language::English; mid->rosterRevision = 1; mid->encounterTarget = 333;
   setRegistered(*mid, 1); setOwned(*mid, 1); mid->progress[0].walked = 5000;
@@ -235,7 +237,7 @@ static void schema10SparseFormat() {
   std::printf("schema10 sizes: empty=%zu mid=%zu full649=%zu queuedMax=%zu\n",
               zhBytes.size(), midBytes.size(), fullBytes.size(), queuedBytes.size());
 
-  Save base; base.sequence = 5; base.bootGeneration = 1; base.starter = base.partner = 1;
+  Save base; base.schema = 10; base.sequence = 5; base.bootGeneration = 1; base.starter = base.partner = 1;
   base.rosterRevision = 1; setRegistered(base, 1); setOwned(base, 1); setRegistered(base, 4); setOwned(base, 4);
   base.totalSteps = base.undatedSteps = 1000; base.explorationSpent = 500; base.explorationCredit = 500;
   base.encounterTarget = 300; base.nextEncounterId = 2; base.progress[0].walked = 500; base.captureCounts[3] = 1;

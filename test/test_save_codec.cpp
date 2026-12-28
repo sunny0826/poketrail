@@ -132,7 +132,7 @@ int main() {
   bad = s; bad.clock.trusted = true; reject(bad);
   bad = s; bad.today.dayKey = 20260229; reject(bad);
   bad = s; bad.clock.offsetMinutes = 841; reject(bad);
-  bad = s; bad.explorationCredit = 1; reject(bad);
+  bad = s; bad.explorationCredit = 18; reject(bad);
   bad = s; bad.nextEncounterId = 2; reject(bad);
   bad = s; bad.clock.anchor.bootGeneration = 2; reject(bad);
   bad = s; bad.clock.pending.transactionId = 1; reject(bad);

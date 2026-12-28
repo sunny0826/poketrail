@@ -38,12 +38,15 @@ void bootNewSave(Driver& d) {
   d.frames();
   d.check(d.screen().page == Page::DateWelcome, "new save opens date welcome");
   d.shot("date-welcome");
-  d.select(1);
-  d.until([&] { return d.screen().page == Page::Starter; }, 4000, "starter page after skipping date");
+  d.select(0);
+  d.until([&] { return d.screen().page == Page::Clock; }, 4000, "welcome opens the clock editor");
+  d.select(7);
+  d.until([&] { return d.screen().page == Page::Starter; }, 4000, "starter page after setting date");
   d.shot("starter");
   d.select(0);
   d.until([&] { return d.screen().page == Page::Home; }, 4000, "home after choosing starter");
   d.check(d.save().starter == 1, "starter 1 selected");
+  d.check(d.save().clock.calibrated && d.save().clock.trusted, "new save has a trusted date");
 }
 
 void enterAndWinBattle(Driver& d, bool fixed) {
@@ -62,8 +65,9 @@ void acknowledge(Driver& d) {
   const auto completed = d.save().encounter.id;
   if (d.save().encounterQueueSize > 0) d.back(); else d.press(SDL_SCANCODE_RETURN);
   d.until([&] { return d.screen().page == Page::Home; }, 4000, "result acknowledged to home");
-  d.check(d.save().encounter.id != completed && d.save().result == Result::None,
-          "acknowledge closes old encounter and advances any queued encounter");
+  d.check(d.save().encounter.id != completed && d.save().encounter.id == 0 &&
+          d.save().phase == Phase::Walking && d.save().result == Result::None,
+          "acknowledge closes the encounter and returns to walking");
 }
 
 namespace {
@@ -73,7 +77,8 @@ void checkCaptureRecord(Driver& d, uint16_t species) {
   d.check(owns(s, species), "species marked owned");
   d.check(s.recentSize >= 1 && s.recent[s.recentSize - 1].species == species,
           "capture appended to recent records");
-  d.check(!s.firstCapture[species - 1].at.timeKnown, "first capture keeps unknown date");
+  d.check(s.firstCapture[species - 1].at.timeKnown && s.firstCapture[species - 1].at.dayKey == 20261031,
+          "first capture records the known date");
 }
 
 }
@@ -82,14 +87,21 @@ void scenarioCapture(Driver& d, const std::string& phase) {
   const bool english = phase == "english" || phase == "english-reload";
   if (phase == "run" || phase == "fixed" || phase == "slow" || phase == "english") {
     if (english) {
-      d.select(3); d.select(1); d.select(2);
+      d.select(1); d.select(1); d.select(2);
       d.check(d.runtime().language() == pokedex::i18n::Language::English, "capture journey selects English through welcome");
-      d.check(d.screen().selected == 3, "language returns to the same welcome entry");
+      d.check(d.screen().selected == 1, "language returns to the same welcome entry");
     }
-    bootNewSave(d);
-    checkCaptureBadge(d, 0, "gifted-starter");
-    d.walk(500);
-    d.check(d.save().phase == Phase::EncounterReady, "encounter ready after walk");
+    if (phase != "fixed") {
+      bootNewSave(d);
+      checkCaptureBadge(d, 0, "gifted-starter");
+      d.walkToEncounter();
+      d.check(d.save().phase == Phase::EncounterReady, "encounter ready after walk");
+    } else {
+      d.frames();
+      d.check(d.screen().page == Page::Home && d.save().phase == Phase::EncounterReady,
+              "fixed capture fixture starts on home with an encounter");
+      checkCaptureBadge(d, 0, "gifted-starter");
+    }
     const uint16_t species = d.save().encounter.species;
     d.event("capture-encounter", "species=" + std::to_string(species) +
                                      " seed=" + std::to_string(d.save().encounter.seed));
@@ -116,8 +128,13 @@ void scenarioCapture(Driver& d, const std::string& phase) {
     d.check(d.save().result == Result::Captured, "capture result published");
     checkCaptureRecord(d, species);
     d.shot("result-captured");
-    if (english) d.check(rendered_text::contains("Caught!", theme::kText) &&
-                         rendered_text::contains("Horsea", theme::kGold), "capture result displays English outcome and species");
+    if (english) {
+      const char* name = pokedex::i18n::speciesName(pokedex::i18n::Language::English, species);
+      const char* types = pokedex::i18n::speciesTypes(pokedex::i18n::Language::English, species);
+      d.check(rendered_text::contains("Caught!", theme::kText) &&
+              rendered_text::contains(name, theme::kGold), "capture result displays English outcome and species");
+      (void)types;
+    }
     acknowledge(d);
     checkCaptureBadge(d, 1, "first-capture");
     d.homeMenu();
@@ -128,8 +145,12 @@ void scenarioCapture(Driver& d, const std::string& phase) {
       d.press(SDL_SCANCODE_RIGHT);
     d.check(pokedex::viewer_screen::species() == species, "viewer displays captured species");
     d.shot("viewer-after-capture");
-    if (english) d.check(rendered_text::contains("Horsea", theme::kText) &&
-                         rendered_text::contains("Water", theme::kBlue), "captured viewer renders English name and type");
+    if (english) {
+      const char* name = pokedex::i18n::speciesName(pokedex::i18n::Language::English, species);
+      const char* types = pokedex::i18n::speciesTypes(pokedex::i18n::Language::English, species);
+      d.check(rendered_text::contains(name, theme::kText) &&
+              rendered_text::contains(types, theme::kBlue), "captured viewer renders English name and type");
+    }
     d.back();
     d.until([&] { return d.screen().page == Page::Menu; }, 4000, "back to menu from viewer");
     d.check(d.screen().selected == unsigned(MenuItem::Pokedex), "viewer back keeps the Pokédex tile focused");
@@ -157,7 +178,12 @@ void scenarioCapture(Driver& d, const std::string& phase) {
     d.check(d.screen().selected == species - 1 && d.save().firstCapture[d.screen().selected].species == species,
             "first capture card displays actual capture");
     d.shot("first-captures");
-    if (english) d.check(rendered_text::contains("#116 Horsea", theme::kGold), "first-capture card renders the English record");
+    if (english) {
+      char card[64];
+      snprintf(card, sizeof(card), "#%03u %s", unsigned(species),
+               pokedex::i18n::speciesName(pokedex::i18n::Language::English, species));
+      d.check(rendered_text::contains(card, theme::kGold), "first-capture card renders the English record");
+    }
     d.back();
     d.until([&] { return d.screen().page == Page::Records; }, 4000, "back to records");
     d.check(d.screen().selected == 0, "first captures back restores its records tile");
@@ -177,7 +203,9 @@ void scenarioCapture(Driver& d, const std::string& phase) {
     d.check(d.save().totalSteps >= 500, "steps survive restart");
     d.check(captureSpeciesTotal(d.save()) == 1, "exactly one capture after restart");
     checkCaptureRecord(d, capturedSpecies(d.save()));
-    d.check(d.save().phase == Phase::EncounterReady && d.save().encounter.id == 2, "credit-funded next encounter survives restart");
+    d.check(d.save().phase == Phase::Walking && d.save().encounter.id == 0 &&
+            d.save().today.encounters == 1 && d.save().explorationCredit == 0,
+            "capture leaves walking with zero credit and one daily encounter");
     checkCaptureBadge(d, 1, "capture-reloaded");
     d.shot("capture-reload");
     d.close();
@@ -215,9 +243,8 @@ void scenarioThrows(Driver& d, const std::string& phase) {
     d.shot("throw-escaped");
     acknowledge(d);
     d.check(captureSpeciesTotal(d.save()) == 0, "records unchanged after escape");
-    d.walk(500);
-    d.check(d.save().phase == Phase::EncounterReady, "next encounter starts after walking");
-    d.check(d.save().encounter.id != encounterId, "next encounter uses a new id");
+    d.walkToEncounter();
+    d.check(d.save().phase == Phase::EncounterReady && d.save().encounter.id != encounterId, "next encounter uses a new id");
     d.check(d.save().encounter.usedBalls == 0, "next encounter is fresh");
     d.shot("next-encounter");
     d.event("throws-run-done", "old=" + std::to_string(encounterId) +

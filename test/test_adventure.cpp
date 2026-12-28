@@ -2,20 +2,18 @@
 #include "support/adventure_test/clock_cases.hpp"
 
 static void basicSteps() {
-  World w;
+  World w(true);
   const uint16_t firstTarget = w.e.view().encounterTarget;
   CHECK(firstTarget >= kEncounterMinSteps && firstTarget <= kEncounterMaxSteps);
   w.steps(firstTarget - 1); CHECK(w.e.view().phase == Phase::Walking);
   w.steps(1); CHECK(w.e.view().phase == Phase::EncounterReady && w.e.view().explorationCredit == 0);
-  CHECK(w.e.view().explorationSpent == firstTarget);
+  CHECK(w.e.view().explorationSpent == firstTarget && w.e.view().today.encounters == 1);
   const uint16_t nextTarget = w.e.view().encounterTarget;
   CHECK(nextTarget >= kEncounterMinSteps && nextTarget <= kEncounterMaxSteps);
   const Encounter target = w.e.view().encounter;
   w.steps(11000); CHECK(w.e.view().totalSteps == unsigned(firstTarget) + 11000);
-  CHECK(w.e.view().explorationCredit + w.e.view().explorationSpent == w.e.view().totalSteps);
-  CHECK(w.e.view().undatedSteps == unsigned(firstTarget) + 11000 && w.e.view().today.steps == 0);
-  CHECK(pendingEncounterCount(w.e.view()) > 1);
-  const Encounter queued = w.e.view().encounterQueue[0];
+  CHECK(w.e.view().explorationCredit == 0 && w.e.view().today.encounters == 1);
+  CHECK(w.e.view().encounterQueueSize == 0 && pendingEncounterCount(w.e.view()) == 1);
   CHECK(w.e.selectRoute(Route::Johto) == CommandResult::Applied);
   CHECK(w.e.view().encounter.species == target.species && w.e.view().encounter.route == target.route);
   StepEvent replay; replay.batchId = w.e.view().totalSteps; replay.clock = w.clock();
@@ -23,9 +21,8 @@ static void basicSteps() {
   CHECK(w.e.retreat() == CommandResult::Applied);
   const uint64_t spentBefore = w.e.view().explorationSpent;
   CHECK(w.e.acknowledgeResult(target.id, 123) == CommandResult::Applied);
-  CHECK(w.e.view().explorationSpent >= spentBefore);
-  CHECK(w.e.view().encounter.id == queued.id && w.e.view().encounter.species == queued.species &&
-        w.e.view().encounter.route == queued.route && w.e.view().encounter.seed == queued.seed);
+  CHECK(w.e.view().explorationSpent == spentBefore && w.e.view().explorationCredit == 0);
+  CHECK(w.e.view().phase == Phase::Walking && !w.e.view().encounter.id);
   Engine reboot(w.store); CHECK(reboot.begin() == CommandResult::Applied);
   StepEvent fresh; fresh.batchId = 1; fresh.clock = reading(reboot, 0, 10, false);
   const uint64_t total = w.e.view().totalSteps;
@@ -49,6 +46,7 @@ static void throwsAndRecords() {
   for (unsigned n = 0; n < 33; ++n) {
     const uint32_t seed = seedFor(w.e.view(), true, false);
     CHECK(w.e.acknowledgeResult(w.e.view().encounter.id, seed) == CommandResult::Applied);
+    w.nextDay();
     w.steps(1000, seed); w.walkToEncounter(seed); w.win(); CHECK(w.ball(1) == CommandResult::Applied);
     CHECK(w.e.beginThrow(AttemptKey(w.e.view().encounter.id, 2), w.now) == CommandResult::InvalidPhase);
   }
@@ -58,7 +56,10 @@ static void throwsAndRecords() {
   CHECK(totalCaptures == 34);
   CHECK(w.e.view().firstCapture[species - 1].at.utcSeconds == first.utcSeconds);
   CHECK(w.e.view().firstCapture[species - 1].at.totalSteps == first.totalSteps);
-  World unknown; unknown.walkToEncounter(seedFor(unknown.e.view(), true, true, 4)); unknown.win();
+  World unknown(true);
+  unknown.walkToEncounter(seedFor(unknown.e.view(), true, true, 4)); unknown.win();
+  unknown.clockTrusted = false;
+  CHECK(unknown.e.observeClock(unknown.clock()) == CommandResult::Applied);
   CHECK(unknown.ball(1) == CommandResult::Applied);
   CHECK(unknown.e.view().captureCounts[3] == 1 && !unknown.e.view().firstCapture[3].at.timeKnown);
   CHECK(unknown.e.view().firstCapture[3].at.bootGeneration == unknown.e.view().bootGeneration);
@@ -68,7 +69,7 @@ static void throwsAndRecords() {
   std::puts("PASS two throws, deduplication, capture atomic fields, permanent first and recent32");
 }
 static void failures() {
-  World w; const uint16_t target = w.e.view().encounterTarget;
+  World w(true); const uint16_t target = w.e.view().encounterTarget;
   w.steps(target - 1); w.store.failBefore = true;
   StepEvent event; event.batchId = target; event.clock = w.clock();
   CHECK(w.e.observeSteps(&event, 1, 12) == CommandResult::StorageError);
@@ -80,8 +81,10 @@ static void failures() {
   CHECK(w.e.observeSteps(next, 3, 19) == CommandResult::Duplicate);
   CHECK(w.e.retrySave() == CommandResult::StorageError && frozen == w.store.lastAttempt);
   w.store.failBefore = false; CHECK(w.e.retrySave() == CommandResult::Applied);
-  CHECK(w.e.view().totalSteps == target + 3 && w.e.view().explorationCredit == 3);
-  CHECK(w.e.checkpoint() == CommandResult::Applied);
+  CHECK(w.e.view().totalSteps == target + 3 && w.e.view().explorationCredit == 0);
+  CHECK(w.e.view().phase == Phase::EncounterReady && w.e.view().explorationSpent == target);
+  const CommandResult checkpoint = w.e.checkpoint();
+  CHECK(checkpoint == CommandResult::Applied || checkpoint == CommandResult::Duplicate);
   for (LoadStatus status : {LoadStatus::Corrupt, LoadStatus::UnsupportedVersion, LoadStatus::IoError, LoadStatus::NeedsProvisioning}) {
     MemoryStore store; store.forced = status; Engine e(store);
     CHECK(e.begin() == CommandResult::StorageError && !e.ready() && store.commits == 0);
@@ -93,7 +96,7 @@ static void probabilityBoundaries() {
   const Timing timings[] = {Timing::Normal, Timing::Nice, Timing::Perfect};
   for (unsigned rare = 0; rare < 2; ++rare) for (unsigned timing = 0; timing < 3; ++timing) {
     for (unsigned side = 0; side < 2; ++side) {
-      World w;
+      World w(true);
       const uint8_t roll = uint8_t(probabilities[rare][timing] - 1 + side);
       uint32_t seed = 0;
       for (; seed < 1000000; ++seed) {
@@ -109,7 +112,7 @@ static void probabilityBoundaries() {
   std::puts("PASS all six probability thresholds at p-1 and p using raw press timestamps");
 }
 static void additionalRecovery() {
-  World overflow; const uint16_t target = overflow.e.view().encounterTarget;
+  World overflow(true); const uint16_t target = overflow.e.view().encounterTarget;
   overflow.steps(target - 1); overflow.store.failBefore = true;
   StepEvent event; event.batchId = target; event.clock = overflow.clock();
   CHECK(overflow.e.observeSteps(&event, 1, 1) == CommandResult::StorageError);
@@ -134,7 +137,7 @@ static void additionalRecovery() {
 }
 static void battleCommitRecovery() {
   for (unsigned written = 0; written < 2; ++written) {
-    World w; w.walkToEncounter(); CHECK(w.e.startBattle(w.now) == CommandResult::Applied);
+    World w(true); w.walkToEncounter(); CHECK(w.e.startBattle(w.now) == CommandResult::Applied);
     for (;;) {
       w.now = w.e.battleView().targetMs;
       const bool finalHit = w.e.battleView().expected == Action::Attack && w.e.battleView().enemyHp <= 2;
@@ -148,13 +151,14 @@ static void battleCommitRecovery() {
     CHECK(reboot.view().phase == (written ? Phase::ThrowReady : Phase::EncounterReady));
     CHECK(reboot.view().encounter.id == 1 && reboot.view().explorationCredit == 0);
   }
-  World w; w.walkToEncounter(seedFor(w.e.view(), true, true));
+  World w(true); w.walkToEncounter(seedFor(w.e.view(), true, true));
   const uint16_t nextTarget = w.e.view().encounterTarget;
   w.steps(nextTarget + 100, 7); w.win(); CHECK(w.ball(1) == CommandResult::Applied);
   w.store.failAfter = true; CHECK(w.e.acknowledgeResult(1, 77) == CommandResult::StorageError);
   CHECK(w.e.view().phase == Phase::Resolved && w.e.view().encounter.id == 1);
   w.store.failAfter = false; Engine reboot(w.store); CHECK(reboot.begin() == CommandResult::Applied);
-  CHECK(reboot.view().phase == Phase::EncounterReady && reboot.view().encounter.id == 2 && reboot.view().explorationCredit == 100);
+  CHECK(reboot.view().phase == Phase::Walking && !reboot.view().encounter.id &&
+        reboot.view().explorationCredit == 0);
   CHECK(reboot.view().recentSize == 1);
   std::puts("PASS victory and result acknowledgement crash points preserve encounter and credit");
 }

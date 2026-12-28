@@ -45,6 +45,12 @@ void ownedSave649(MemoryStore& store, std::initializer_list<uint16_t> ids,
   s.route = Route::Kanto;
   s.sequence = 1; s.bootGeneration = 1; s.encounterTarget = 300;
   s.starter = s.partner = 1; s.rosterRevision = 1;
+  s.clock.calibrated = s.clock.trusted = true; s.clock.offsetMinutes = 0;
+  s.clock.dayHighWater = 20261022;
+  s.clock.anchor.trusted = true; s.clock.anchor.utcSeconds = 1792670400LL;
+  s.clock.anchor.offsetMinutes = 0; s.clock.anchor.dayKey = 20261022;
+  s.clock.anchor.bootGeneration = 1; s.clock.anchor.calibrationEpoch = 0;
+  s.today.dayKey = 20261022; s.today.epoch = 0; s.today.complete = true;
   setRegistered(s, 1); setOwned(s, 1);
   unsigned captures = 0;
   for (uint16_t id : ids) {
@@ -102,7 +108,7 @@ void peakOwnership() {
   check(retry.engine().view().partner == 4 && retry.engine().view().progress[0].walked == 3 &&
         retry.engine().view().progress[3].walked == 0, "steps during a failed switch belong to the old carrier");
   MemoryStore late;
-  { Engine engine(late); engine.begin(); engine.chooseStarter(1); step(engine, 1, 7500); engine.checkpoint(); }
+  { Engine engine(late); engine.begin(); engine.chooseStarter(1); calibrateFixture(engine); step(engine, 1, 7500); engine.checkpoint(); }
   Runtime evolving(late, platform); start(evolving);
   openMenu(evolving); tap(evolving, 233, 192); tap(evolving, 233, 306);
   check(evolving.screen().page == Page::EvolutionConfirm, "evolution prepared before delayed peaks");
@@ -154,7 +160,7 @@ void firstCapturesPositionAndJump() {
   HostPlatform platform;
   {
     MemoryStore blank; Runtime r(blank, platform); start(r);
-    select(r, 1); select(r, 0);
+    select(r, 0); select(r, 7); select(r, 0);
     openMenu(r); select(r, MenuItem::Records); select(r, 0);
     check(r.screen().page == Page::FirstCaptures && r.screen().selected == 0, "new save first captures starts at #001");
   }

@@ -17,7 +17,7 @@ CommandResult Engine::begin(bool persistBoot) {
   if (loadResult_.status == LoadStatus::Empty) {
     candidate_.~Save();
     new (&candidate_) Save();
-    candidate_.encounterTarget = nextEncounterTarget(mixRandom(candidate_.sequence));
+    candidate_.encounterTarget = nextEncounterTarget(mixRandom(candidate_.sequence ^ 0x9e3779b9u));
   }
   if (!validate(candidate_) || candidate_.bootGeneration == UINT32_MAX) {
     loadResult_.status = LoadStatus::Corrupt;
@@ -72,24 +72,22 @@ CommandResult Engine::checkpoint() {
   if (!dirty_) return CommandResult::Duplicate;
   stage(); return submit();
 }
-void Engine::createEncounter(Save& s, uint32_t seed) {
-  if (!s.starter) return;
-  while (s.nextEncounterId != UINT64_MAX &&
-         s.encounterQueueSize < s.encounterQueue.size() &&
-         s.encounterTarget >= kEncounterMinSteps && s.explorationCredit >= s.encounterTarget) {
-    const uint16_t species = chooseEncounter(s, s.route, seed);
-    if (!species) return;
-    s.explorationSpent += s.encounterTarget;
-    s.explorationCredit -= s.encounterTarget;
-    Encounter e;
-    e.id = s.nextEncounterId++; e.species = species; e.partner = s.partner;
-    e.route = s.route; e.seed = seed;
-    if (s.phase == Phase::Walking) {
-      s.encounter = e; s.phase = Phase::EncounterReady; s.result = Result::None;
-    } else s.encounterQueue[s.encounterQueueSize++] = e;
-    s.encounterTarget = nextEncounterTarget(seed ^ uint32_t(s.nextEncounterId));
-    seed = mixRandom(seed ^ uint32_t(e.id) ^ uint32_t(e.id >> 32));
-  }
+bool Engine::createEncounter(Save& s, uint32_t seed) {
+  if (!s.starter || s.phase != Phase::Walking || !clockKnown(s)) return false;
+  if (s.today.encounters >= kDailyEncounterLimit) return false;
+  if (s.encounterTarget < kEncounterMinSteps || s.encounterTarget > kEncounterMaxSteps) return false;
+  if (s.explorationCredit < s.encounterTarget) return false;
+  const uint16_t species = chooseEncounter(s, s.route, seed);
+  if (!species) return false;
+  s.explorationSpent += s.encounterTarget;
+  s.explorationCredit = 0;
+  ++s.today.encounters;
+  Encounter e;
+  e.id = s.nextEncounterId++; e.species = species; e.partner = s.partner;
+  e.route = s.route; e.seed = seed;
+  s.encounter = e; s.phase = Phase::EncounterReady; s.result = Result::None;
+  s.encounterTarget = nextEncounterTarget(seed ^ uint32_t(s.nextEncounterId));
+  return true;
 }
 CommandResult Engine::chooseStarter(uint16_t id) {
   const CommandResult g = guard(); if (g != CommandResult::Applied) return g;

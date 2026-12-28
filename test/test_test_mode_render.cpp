@@ -163,6 +163,11 @@ void enterFromEntry(Fixture& f, TestSeed seed) {
 void testModeFlow() {
   Fixture f;
   f.boot();
+  check(f.r().screen().page == Page::DateWelcome, "fresh fixture starts at the date gate");
+  holdTop(f, 2100);
+  check(f.r().screen().page == Page::TestEntry, "date gate top hold opens the hidden entry");
+  backWithTouch(f);
+  check(f.r().screen().page == Page::DateWelcome, "entry returns to the date gate");
   skipDateAndStarter(f.r(), f.p());
   openMenu(f.r(), f.p());
   select(f.r(), f.p(), MenuItem::Settings);

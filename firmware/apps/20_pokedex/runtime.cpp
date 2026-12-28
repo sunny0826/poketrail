@@ -43,8 +43,8 @@ bool Runtime::begin(bool persistBoot) {
   pollBattery(now, true);
   batchId_ = engine_.view().lastStepBatch;
   notifiedEncounter_ = engine_.view().nextEncounterId - 1;
-  syncPage();
   if (engine_.ready()) pollClock(now);
+  syncPage();
   return graphicsReady_;
 }
 bool Runtime::injectSteps(unsigned count) {
@@ -152,15 +152,19 @@ void Runtime::syncPage() {
     if (engine_.savePending() && languageReturn_ != Page::Error) navigate(Page::Error);
     return;
   }
+  if (engine_.ready() && !engine_.savePending() && !clockKnown(v)) {
+    if (screen_.page != Page::Clock && screen_.page != Page::DateWelcome)
+      navigate(Page::DateWelcome);
+    return;
+  }
   if (screen_.page == Page::Viewer || screen_.page == Page::EvolutionPreviewTargets ||
       screen_.page == Page::EvolutionPreview) return;
   if (screen_.page == Page::Throw && screen_.capture.active) return;
   if (engine_.savePending() || !engine_.ready()) { if (screen_.page != Page::Error) navigate(Page::Error); return; }
-  if ((!v.starter && !dateSkipped_ && !v.clock.calibrated) || (v.clock.pending.active && !pendingClockWrite_ && !dateSkipped_)) {
-    if (screen_.page != Page::Clock && screen_.page != Page::DateWelcome) navigate(Page::DateWelcome);
-    return;
+  if (screen_.page == Page::DateWelcome) {
+    navigate(v.starter ? Page::Home : Page::Starter); return;
   }
-  if (!v.starter && screen_.page != Page::Clock && screen_.page != Page::DateWelcome) {
+  if (!v.starter && screen_.page != Page::Clock) {
     if (screen_.page != Page::Starter) navigate(Page::Starter); return;
   }
   if (screen_.page == Page::Practice || screen_.page == Page::PracticeThrow ||
@@ -237,7 +241,7 @@ void Runtime::sample(uint32_t now) {
   if (batch.qualityGap) { ++metrics_.qualityGaps; discardAnchors(); }
   if (batch.count) lastStepEventMs_ = now;
   for (unsigned i = 0; i < batch.count; ++i) {
-    if (!engine_.ready() || batchId_ == UINT64_MAX) continue;
+    if (!engine_.ready() || batchId_ == UINT64_MAX || !clockKnown(engine_.view())) continue;
     StepEvent event; event.batchId = ++batchId_; event.clock = readingAt(batch.events[i].monotonicMs);
     event.partner = batch.events[i].tag;
     pendingSteps_[pendingStepCount_++] = event;
@@ -270,6 +274,8 @@ void Runtime::loop() {
     lastActivity_ = start;
     dirty_ = true;
   }
+  const bool testMode = screen_.testMode;
+  if (!clockKnown(engine_.view()) && !testMode && !isTestPage(screen_.page)) pendingStepCount_ = 0;
   if (pendingStepCount_ && !(practiceCapture_.stage() == PracticeStage::Battle &&
                              !practiceCapture_.battleView().paused)) {
     engine_.observeSteps(pendingSteps_, pendingStepCount_, platform_.randomSeed());

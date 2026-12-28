@@ -18,6 +18,6 @@ class PowerPlatform : public HostPlatform {
 };
 void ready(MemoryStore& store, unsigned steps = 0) {
   Engine engine(store); check(engine.begin() == CommandResult::Applied, "power fixture boots");
-  engine.chooseStarter(1); step(engine, 1, steps); engine.checkpoint();
+  engine.chooseStarter(1); step(engine, 1, steps); calibrateFixture(engine); engine.checkpoint();
 }
 }

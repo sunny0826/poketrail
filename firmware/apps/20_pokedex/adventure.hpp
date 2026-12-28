@@ -53,10 +53,10 @@ class Engine {
   CommandResult submit();
   CommandResult flushSteps();
   CommandResult enqueue(const StepEvent*, size_t, uint32_t);
-  bool applyStep(Save&, const StepEvent&);
+  bool applyStep(Save&, const StepEvent&, uint32_t seed);
   bool applyClock(Save&, const ClockReading&);
   void archiveDay(Save&);
-  void createEncounter(Save&, uint32_t seed);
+  bool createEncounter(Save&, uint32_t seed);
   CommandResult finishBattle();
   CommandResult resolveThrow(AttemptKey, Timing, const ClockReading&);
   void awardCapture(Save&, const ClockReading&);

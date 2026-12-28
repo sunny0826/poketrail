@@ -12,15 +12,18 @@ struct SpeciesCapacity { size_t count, bytes; };
 constexpr SpeciesCapacity speciesCapacity(uint16_t schema) {
   return schema >= 1 && schema <= 2 ? SpeciesCapacity{151, 19} :
          schema >= 3 && schema <= 5 ? SpeciesCapacity{251, 32} :
-         schema >= 6 && schema <= 10 ? SpeciesCapacity{649, 82} : SpeciesCapacity{0, 0};
+         schema >= 6 && schema <= 11 ? SpeciesCapacity{649, 82} : SpeciesCapacity{0, 0};
 }
 constexpr size_t kRecentCount = 32;
 constexpr size_t kHistoryCount = 14;
 constexpr size_t kMaxInFlightEncounters = 32;
-constexpr uint16_t kSchemaVersion = 10;
+constexpr uint16_t kSchemaVersion = 11;
 constexpr uint16_t kRuleVersion = 3;
-constexpr uint16_t kEncounterMinSteps = 200;
-constexpr uint16_t kEncounterMaxSteps = 500;
+constexpr uint16_t kLegacyEncounterMinSteps = 200;
+constexpr uint16_t kLegacyEncounterMaxSteps = 500;
+constexpr uint16_t kEncounterMinSteps = 1;
+constexpr uint16_t kEncounterMaxSteps = 5000;
+constexpr uint8_t kDailyEncounterLimit = 2;
 constexpr uint32_t kLegacyEncounterSteps = 5000;
 enum class Route : uint8_t { Forest, Coast, Cave, Kanto, Johto, Hoenn, Sinnoh, Unova };
 constexpr uint8_t kRegionCount = 5;
@@ -78,6 +81,7 @@ struct DayBucket {
   uint32_t epoch = 0;
   uint64_t steps = 0;
   bool complete = false;
+  uint8_t encounters = 0;
   std::array<Achievement, 3> milestones;
 };
 struct ClockChangePending {
@@ -174,6 +178,7 @@ unsigned capturedSpeciesCount(const Save&);
 unsigned pendingEncounterCount(const Save&);
 bool owns(const Save&, uint16_t species);
 void setOwned(Save&, uint16_t species);
+bool clockKnown(const Save&);
 bool validDayKey(uint32_t);
 bool validReading(const ClockReading&);
 bool consistentReading(const ClockReading& anchor, const ClockReading&, bool allowLate);
