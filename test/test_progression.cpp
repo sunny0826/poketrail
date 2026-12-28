@@ -46,13 +46,15 @@ static void stepThresholds() {
 }
 static void evolutionGuards() {
   auto pending=fixture(1,8000);pending->progress[0].walked=8000;
+  pending->clock.trusted=false;
   pending->clock.pending.active=true;pending->clock.pending.transactionId=1;
   pending->clock.pending.targetUtcSeconds=1792627200;pending->clock.pending.targetDayKey=20260000+1022;
   MemoryStore ps;ps.disk=encoded(*pending);Engine pe(ps);CHECK(pe.begin()==CommandResult::Applied);
   CHECK(pe.evolve(request(pe,1,2),clockFor(pe))==CommandResult::InvalidPhase);
   CHECK(pe.selectPartner(1)==CommandResult::InvalidPhase);
-  MemoryStore bs;Engine be(bs);CHECK(be.begin()==CommandResult::Applied);CHECK(be.chooseStarter(1)==CommandResult::Applied);
-  CHECK(steps(be,7500,1)==CommandResult::Applied);CHECK(be.startBattle(0)==CommandResult::Applied);
+  auto battleSave=fixture(1,7500);battleSave->progress[0].walked=7500;
+  MemoryStore bs;bs.disk=encoded(*battleSave);Engine be(bs);CHECK(be.begin()==CommandResult::Applied);
+  CHECK(steps(be,1,1)==CommandResult::Applied);CHECK(be.startBattle(0)==CommandResult::Applied);
   CHECK(be.requestPause()==CommandResult::Applied);CHECK(be.tick(be.battleView().targetMs+181,clockFor(be))==CommandResult::Applied);
   CHECK(be.evolve(request(be,1,2),clockFor(be))==CommandResult::InvalidPhase);
   CHECK(be.selectPartner(1)==CommandResult::InvalidPhase);

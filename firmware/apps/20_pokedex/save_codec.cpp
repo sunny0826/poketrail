@@ -46,6 +46,10 @@ template<class A, class T> void day(A& a, T& s) {
   a.field(s.dayKey); a.field(s.epoch); a.field(s.steps); a.field(s.complete);
   for (size_t i = 0; i < 3; ++i) achievement(a, s.milestones[i]);
 }
+template<class A, class T> void dayV11(A& a, T& s) {
+  a.field(s.dayKey); a.field(s.epoch); a.field(s.steps); a.field(s.complete); a.field(s.encounters);
+  for (size_t i = 0; i < 3; ++i) achievement(a, s.milestones[i]);
+}
 template<class A, class T> void reading(A& a, T& s) {
   a.field(s.trusted); a.field(s.utcSeconds); a.field(s.offsetMinutes); a.field(s.dayKey);
   a.field(s.bootGeneration); a.field(s.monotonicMs); a.field(s.calibrationEpoch);
@@ -119,6 +123,23 @@ template<class A, class T> void prefixV10(A& a, T& s) {
   for (size_t i = 0; i < kSpeciesBytes; ++i) a.field(s.registered[i]);
   a.field(s.totalSteps); a.field(s.explorationCredit); a.field(s.undatedSteps); a.field(s.stepsIncomplete);
   day(a, s.today);
+  a.field(s.bestDaySteps);
+  for (size_t i = 0; i < 3; ++i) achievement(a, s.dailyFirst[i]);
+  for (size_t i = 0; i < 3; ++i) achievement(a, s.lifetime[i]);
+  clockState(a, s.clock);
+  a.field(s.bootGeneration); a.field(s.lastStepBatch); a.field(s.nextEncounterId);
+  a.field(s.phase); a.field(s.result);
+  encounterCore(a, s.encounter);
+  progressionTail(a, s);
+  a.field(s.encounterTarget); a.field(s.explorationSpent);
+  a.field(s.language);
+}
+template<class A, class T> void prefixV11(A& a, T& s) {
+  a.field(s.starter); a.field(s.partner); a.field(s.route);
+  for (size_t i = 0; i < kSpeciesBytes; ++i) a.field(s.owned[i]);
+  for (size_t i = 0; i < kSpeciesBytes; ++i) a.field(s.registered[i]);
+  a.field(s.totalSteps); a.field(s.explorationCredit); a.field(s.undatedSteps); a.field(s.stepsIncomplete);
+  dayV11(a, s.today);
   a.field(s.bestDaySteps);
   for (size_t i = 0; i < 3; ++i) achievement(a, s.dailyFirst[i]);
   for (size_t i = 0; i < 3; ++i) achievement(a, s.lifetime[i]);
@@ -222,6 +243,76 @@ void decodeV10(Reader& a, Save& s) {
     }
   }
 }
+void encodeV11(Writer& a, const Save& s) {
+  prefixV11(a, s);
+  a.field(s.historySize);
+  for (size_t i = 0; i < s.historySize; ++i) dayV11(a, s.history[i]);
+  a.field(s.recentSize);
+  for (size_t i = 0; i < s.recentSize; ++i) capture(a, s.recent[i]);
+  a.field(s.encounterQueueSize);
+  for (size_t i = 0; i < s.encounterQueueSize; ++i) queueEncounter(a, s.encounterQueue[i]);
+  uint16_t entryCount = 0;
+  for (size_t i = 0; i < kSpeciesCount; ++i)
+    if (sparseMask(s, i) != 0) ++entryCount;
+  a.field(entryCount);
+  for (uint16_t id = 1; id <= kSpeciesCount; ++id) {
+    const size_t idx = id - 1;
+    const uint8_t mask = sparseMask(s, idx);
+    if (!mask) continue;
+    a.field(id); a.field(mask);
+    if (mask & 0x01u) a.field(s.captureCounts[idx]);
+    if (mask & 0x02u) {
+      const Capture& c = s.firstCapture[idx];
+      a.field(c.route); stamp(a, c.at); a.field(c.achievementMask);
+    }
+    if (mask & 0x04u) { a.field(s.progress[idx].walked); a.field(s.progress[idx].spent); }
+  }
+}
+void decodeV11(Reader& a, Save& s) {
+  prefixV11(a, s);
+  if (!a.ok) return;
+  a.field(s.historySize);
+  if (!a.ok || s.historySize > kHistoryCount) { a.ok = false; return; }
+  for (size_t i = 0; i < s.historySize; ++i) dayV11(a, s.history[i]);
+  if (!a.ok) return;
+  a.field(s.recentSize);
+  if (!a.ok || s.recentSize > kRecentCount) { a.ok = false; return; }
+  for (size_t i = 0; i < s.recentSize; ++i) capture(a, s.recent[i]);
+  if (!a.ok) return;
+  a.field(s.encounterQueueSize);
+  if (!a.ok || s.encounterQueueSize > s.encounterQueue.size()) { a.ok = false; return; }
+  for (size_t i = 0; i < s.encounterQueueSize; ++i) queueEncounter(a, s.encounterQueue[i]);
+  if (!a.ok) return;
+  uint16_t entryCount = 0;
+  a.field(entryCount);
+  if (!a.ok || entryCount > kSpeciesCount) { a.ok = false; return; }
+  uint16_t prevId = 0;
+  for (uint16_t i = 0; i < entryCount; ++i) {
+    uint16_t speciesId = 0;
+    uint8_t mask = 0;
+    a.field(speciesId); a.field(mask);
+    if (!a.ok || speciesId < 1 || speciesId > kSpeciesCount || speciesId <= prevId ||
+        mask == 0 || (mask & ~0x07u) != 0) { a.ok = false; return; }
+    prevId = speciesId;
+    const size_t idx = speciesId - 1;
+    if (mask & 0x01u) {
+      a.field(s.captureCounts[idx]);
+      if (!a.ok || s.captureCounts[idx] == 0) { a.ok = false; return; }
+    }
+    if (mask & 0x02u) {
+      Capture& c = s.firstCapture[idx];
+      c.species = speciesId;
+      a.field(c.route); stamp(a, c.at); a.field(c.achievementMask);
+      if (!a.ok) return;
+    }
+    if (mask & 0x04u) {
+      a.field(s.progress[idx].walked); a.field(s.progress[idx].spent);
+      if (!a.ok || (s.progress[idx].walked == 0 && s.progress[idx].spent == 0)) {
+        a.ok = false; return;
+      }
+    }
+  }
+}
 static constexpr uint32_t kCrcNibble[16] = {
   0x00000000u, 0x1db71064u, 0x3b6e20c8u, 0x26d930acu,
   0x76dc4190u, 0x6b6b51f4u, 0x4db26158u, 0x5005713cu,
@@ -245,7 +336,8 @@ bool encode(const Save& s, uint8_t* out, size_t capacity, size_t& written) {
   written = 0;
   if (!out || capacity < kHeaderSize || !validate(s)) return false;
   Writer data(out + kHeaderSize, capacity - kHeaderSize);
-  if (s.schema == 10) encodeV10(data, s);
+  if (s.schema == 11) encodeV11(data, s);
+  else if (s.schema == 10) encodeV10(data, s);
   else payloadLegacy(data, s);
   if (!data.ok || data.pos + kHeaderSize > maxEncodedSize) return false;
   Writer header(out, kHeaderSize);
@@ -269,7 +361,8 @@ DecodeStatus decode(const uint8_t* bytes, size_t length, Save& out) {
   if (!parsed) return DecodeStatus::IoError;
   parsed->schema = schema; parsed->sequence = sequence;
   Reader data(bytes + kHeaderSize, payloadLength);
-  if (parsed->schema == 10) decodeV10(data, *parsed);
+  if (parsed->schema == 11) decodeV11(data, *parsed);
+  else if (parsed->schema == 10) decodeV10(data, *parsed);
   else payloadLegacy(data, *parsed);
   if (!data.ok) return DecodeStatus::Corrupt;
   const bool activityTail = parsed->schema == 3 && data.pos + 22 == payloadLength;

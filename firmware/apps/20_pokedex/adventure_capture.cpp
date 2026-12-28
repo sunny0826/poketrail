@@ -49,7 +49,7 @@ CommandResult Engine::resolveThrow(AttemptKey key, Timing timing, const ClockRea
   throw_.active = false;
   stage();
   if (overflow_) { candidate_.stepsIncomplete = true; candidate_.today.complete = false; }
-  for (size_t i = 0; i < queueSize_; ++i) applyStep(candidate_, queue_[i]);
+  for (size_t i = 0; i < queueSize_; ++i) applyStep(candidate_, queue_[i], queueSeed_);
   queueSize_ = 0; overflow_ = false;
   applyClock(candidate_, r);
   ThrowAttempt& a = candidate_.encounter.attempts[key.attemptIndex - 1];
@@ -64,7 +64,6 @@ CommandResult Engine::resolveThrow(AttemptKey key, Timing timing, const ClockRea
   } else if (key.attemptIndex == 2) {
     candidate_.phase = Phase::Resolved; candidate_.result = Result::Escaped;
   }
-  if (candidate_.totalSteps != state_.totalSteps) createEncounter(candidate_, queueSeed_);
   return submit();
 }
 CommandResult Engine::pressThrow(AttemptKey key, uint32_t now, const ClockReading& r) {

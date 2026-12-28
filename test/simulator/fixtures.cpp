@@ -6,6 +6,16 @@
 #include <vector>
 
 namespace simulator { namespace e2e {
+namespace {
+void knownClock(Save& s) {
+  s.clock.calibrated = true; s.clock.trusted = true; s.clock.offsetMinutes = 480;
+  s.clock.dayHighWater = 20261031;
+  s.clock.anchor.trusted = true; s.clock.anchor.utcSeconds = 1793376000LL;
+  s.clock.anchor.offsetMinutes = 480; s.clock.anchor.dayKey = 20261031;
+  s.clock.anchor.bootGeneration = 1; s.clock.anchor.calibrationEpoch = 0;
+  s.today.dayKey = 20261031; s.today.epoch = 0; s.today.complete = true;
+}
+}
 void makeFixture(const std::string& requested, const std::string& directory) {
   const bool english = requested.compare(0, 8, "english-") == 0;
   const std::string name = english ? requested.substr(8) : requested;
@@ -24,7 +34,29 @@ void makeFixture(const std::string& requested, const std::string& directory) {
   }
   Save s; s.sequence=1; s.bootGeneration=1; s.encounterTarget=300;
   s.starter=s.partner=1; s.rosterRevision=1; setRegistered(s,1); setOwned(s,1);
-  if (name == "throw" || name == "battle" || name == "legacy") {
+  if (name == "clock-midnight") {
+    // Uncalibrated starter for the date-gate and midnight-crossing journey.
+  } else if (name == "capture-fixed") {
+    s.route = Route::Kanto;
+    s.totalSteps = 500; s.undatedSteps = 500; s.explorationSpent = 500; s.explorationCredit = 0;
+    s.nextEncounterId = 2; s.phase = Phase::EncounterReady;
+    auto& e = s.encounter; e.id = 1; e.species = 72; e.partner = 1; e.route = Route::Kanto; e.seed = 34;
+    s.today.encounters = 1;
+    knownClock(s);
+  } else if (name == "schema10-queue") {
+    s.schema = 10; s.route = Route::Kanto;
+    s.totalSteps = s.undatedSteps = 3000;
+    s.explorationSpent = 900; s.explorationCredit = 2100;
+    s.nextEncounterId = 4; s.phase = Phase::EncounterReady;
+    auto& e = s.encounter; e.id = 1; e.species = 4; e.partner = 1; e.route = Route::Kanto; e.seed = 77;
+    s.encounterQueueSize = 2;
+    for (size_t i = 0; i < 2; ++i) {
+      Encounter& q = s.encounterQueue[i];
+      q.id = 2 + uint64_t(i); q.species = i ? 13 : 10; q.partner = 1;
+      q.route = Route::Kanto; q.seed = 100 + uint32_t(i);
+    }
+    knownClock(s);
+  } else if (name == "throw" || name == "battle" || name == "legacy") {
     s.totalSteps=800; s.explorationSpent=300; s.explorationCredit=500; s.progress[0].walked=800;
     s.nextEncounterId=2; s.phase=name == "battle" ? Phase::EncounterReady : Phase::ThrowReady;
     s.result=name == "battle" ? Result::None : Result::Won;
@@ -65,6 +97,7 @@ void makeFixture(const std::string& requested, const std::string& directory) {
     s.totalSteps=s.undatedSteps=s.explorationSpent+s.explorationCredit; s.progress[0].walked=s.totalSteps;
     s.nextEncounterId=captures+1; s.route=Route::Sinnoh;
   } else if (name != "starter" && name != "clock") throw std::runtime_error("unknown fixture: " + name);
+  if (name != "clock-midnight") knownClock(s);
   if (english) {
     s.language = pokedex::i18n::Language::English;
     if (name == "edges") for (uint16_t id : {115, 160}) { setRegistered(s, id); setOwned(s, id); }

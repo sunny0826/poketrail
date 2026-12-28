@@ -35,6 +35,7 @@ class Driver {
   void homeMenu();
   void wake();
   void walk(unsigned minimumSteps);
+  void walkToEncounter();
   void winBattle(bool practice = false);
   void replayBattle();
   int64_t rtcUtc() const;

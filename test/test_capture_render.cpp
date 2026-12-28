@@ -74,6 +74,12 @@ class ObservingStore : public MemoryStore {
 void initSaveBase(Save& s, Phase phase, Result res, uint16_t species) {
   s.bootGeneration = 1; s.starter = s.partner = 1; setOwned(s, 1); setRegistered(s, 1);
   s.rosterRevision = 1; s.encounterTarget = 300;
+  s.clock.calibrated = true; s.clock.trusted = true; s.clock.offsetMinutes = 480;
+  s.clock.dayHighWater = 20261022;
+  s.clock.anchor.trusted = true; s.clock.anchor.utcSeconds = 1792627200LL;
+  s.clock.anchor.offsetMinutes = 480; s.clock.anchor.dayKey = 20261022;
+  s.clock.anchor.bootGeneration = 1; s.clock.anchor.calibrationEpoch = 0;
+  s.today.dayKey = 20261022; s.today.epoch = 0; s.today.complete = true;
   s.totalSteps = s.undatedSteps = 5000; s.explorationSpent = 5000; s.nextEncounterId = 2;
   s.phase = phase; s.result = res;
   s.encounter.id = 1; s.encounter.species = species; s.encounter.partner = 1;

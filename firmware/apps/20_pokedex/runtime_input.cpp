@@ -67,7 +67,8 @@ void updateTouchPress(ScreenState& screen, const Engine& engine, bool& dirty, In
 }
 }
 bool Runtime::handleTestHold(const Input& input) {
-  const bool entryPage = screen_.page == Page::Settings || screen_.page == Page::Error;
+  const bool entryPage = screen_.page == Page::Settings || screen_.page == Page::Error ||
+                         screen_.page == Page::DateWelcome;
   if (!entryPage) { testHoldActive_ = false; return false; }
   const bool inTitle = input.x >= 40 && input.x <= 426 && input.y < 80 &&
                        !input.leftDown && !input.rightDown;
@@ -104,7 +105,9 @@ void Runtime::goBack() {
     const unsigned tile = recordTile(screen_.page);
     navigate(Page::Records); screen_.selected = tile;
   } else if (screen_.page == Page::Clock)
-    navigate(engine_.view().starter ? Page::Settings : Page::DateWelcome);
+    navigate(clockKnown(engine_.view())
+                 ? (engine_.view().starter ? Page::Settings : Page::DateWelcome)
+                 : Page::DateWelcome);
   else if (screen_.page == Page::EvolutionPreviewTargets) navigate(Page::Viewer);
   else if (screen_.page == Page::EvolutionConfirm) leaveEvolutionConfirm();
   else if (screen_.page == Page::PartnerDetail) returnToPartners();
@@ -130,6 +133,9 @@ void Runtime::handle(const Input& raw) {
   Input input = raw;
   updateTouchPress(screen_, engine_, dirty_, input);
   if (handleTestHold(raw)) return;
+  if (engine_.ready() && !engine_.savePending() && !clockKnown(engine_.view()) &&
+      screen_.page != Page::DateWelcome && screen_.page != Page::Clock &&
+      screen_.page != Page::Language && !isTestPage(screen_.page)) return;
   if (screen_.page == Page::Home) {
     const PressedAux aux = touchHit(screen_, engine_, input.x, input.y).aux;
     if (aux != PressedAux::None && (input.click || input.touch)) {
@@ -363,9 +369,7 @@ void Runtime::activate(unsigned item, uint32_t at) {
       break;
     case Page::DateWelcome:
       if (item == 0) openClock();
-      else if (item == 1) { dateSkipped_ = true; navigate(v.starter ? Page::Home : Page::Starter); }
-      else if (item == 3) openLanguage();
-      else navigate(Page::Viewer);
+      else if (item == 1) openLanguage();
       break;
     case Page::Starter:
       if (item == 3) navigate(Page::DateWelcome);

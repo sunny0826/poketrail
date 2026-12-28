@@ -29,6 +29,10 @@ bool owns(const Save& s, uint16_t id) {
 void setOwned(Save& s, uint16_t id) {
   if (id >= 1 && id <= kSpeciesCount) s.owned[(id - 1) / 8] |= uint8_t(1u << ((id - 1) % 8));
 }
+bool clockKnown(const Save& s) {
+  return s.clock.calibrated && s.clock.trusted && !s.clock.anomaly &&
+         !s.clock.pending.active && s.today.dayKey != 0;
+}
 bool validDayKey(uint32_t day) {
   const unsigned y = day / 10000, m = day / 100 % 100, d = day % 100;
   static const uint8_t days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
@@ -103,13 +107,15 @@ static bool validAchievement(const Achievement& a, const Save& s) {
   return validStamp(a.first, s) && (a.reached ? a.first.bootGeneration != 0 : emptyStamp(a.first));
 }
 static bool validCapture(const Capture& c, const Save& s) {
+  const uint64_t minSteps = s.schema >= 11 ? 1u : uint64_t(kLegacyEncounterMinSteps);
   return c.species <= speciesCapacity(s.schema).count && c.route <= lastStoredRoute(s.schema) && c.achievementMask <= 63 &&
-         validStamp(c.at, s) && (c.species ? c.at.bootGeneration != 0 && c.at.totalSteps >= kEncounterMinSteps :
+         validStamp(c.at, s) && (c.species ? c.at.bootGeneration != 0 && c.at.totalSteps >= minSteps :
          (emptyStamp(c.at) && c.route == Route::Forest && c.achievementMask == 0));
 }
 static bool validDay(const DayBucket& d, const Save& s) {
-  if ((!d.dayKey && (d.steps || d.complete)) || (d.dayKey && !validDayKey(d.dayKey)) ||
-      d.epoch > s.clock.calibrationEpoch || d.steps > s.totalSteps) return false;
+  if ((!d.dayKey && (d.steps || d.complete || d.encounters)) || (d.dayKey && !validDayKey(d.dayKey)) ||
+      d.epoch > s.clock.calibrationEpoch || d.steps > s.totalSteps ||
+      d.encounters > kDailyEncounterLimit || (s.schema <= 10 && d.encounters != 0)) return false;
   static const uint64_t thresholds[] = {1000,3000,5000};
   for (size_t i = 0; i < 3; ++i) {
     if (!validAchievement(d.milestones[i], s) ||
@@ -147,11 +153,18 @@ bool validate(const Save& s) {
         s.ballsSpent > (s.totalSteps - s.rewardBaseSteps) / 1000) return false;
     const uint64_t remaining = s.totalSteps - s.legacyChargedCount * 500;
     const uint64_t modern = encounters - s.legacyChargedCount - s.voidedLegacyCount;
-    if (s.schema >= 4) {
-      const uint64_t modernSpent = s.explorationSpent - s.legacyChargedCount * 500;
+    if (s.schema >= 11) {
       if (s.encounterTarget < kEncounterMinSteps || s.encounterTarget > kEncounterMaxSteps ||
+          s.explorationSpent > s.totalSteps ||
+          s.explorationCredit > s.totalSteps - s.explorationSpent ||
+          s.explorationSpent < s.legacyChargedCount * 500) return false;
+      const uint64_t modernSpent = s.explorationSpent - s.legacyChargedCount * 500;
+      if (modernSpent < modern) return false;
+    } else if (s.schema >= 4) {
+      const uint64_t modernSpent = s.explorationSpent - s.legacyChargedCount * 500;
+      if (s.encounterTarget < kLegacyEncounterMinSteps || s.encounterTarget > kLegacyEncounterMaxSteps ||
           s.explorationSpent > s.totalSteps || s.explorationCredit != s.totalSteps - s.explorationSpent ||
-          modernSpent / kEncounterMinSteps < modern || modernSpent > modern * kLegacyEncounterSteps) return false;
+          modernSpent / kLegacyEncounterMinSteps < modern || modernSpent > modern * kLegacyEncounterSteps) return false;
     } else if (modern > remaining / kLegacyEncounterSteps ||
                s.explorationCredit != remaining - modern * kLegacyEncounterSteps) return false;
     uint64_t walked = 0;
@@ -193,7 +206,7 @@ bool validate(const Save& s) {
           (i && s.recent[i - 1].at.totalSteps > s.recent[i].at.totalSteps)) return false;
     }
   }
-  if (!validDay(s.today, s) || s.today.steps > s.bestDaySteps) return false;
+  if (!validDay(s.today, s) || s.today.steps > s.bestDaySteps || s.today.encounters > encounters) return false;
   uint64_t dated = s.today.steps;
   for (size_t i = 0; i < 14; ++i) {
     if (!validDay(s.history[i], s) || ((i < s.historySize) != (s.history[i].dayKey != 0))) return false;

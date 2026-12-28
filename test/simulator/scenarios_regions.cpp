@@ -36,7 +36,7 @@ void scenarioRegions(Driver& d, const std::string& phase) {
     d.shot("kanto-home");
     chooseRegion(d, Route::Sinnoh);
     d.shot("sinnoh-home");
-    d.walk(500);
+    d.walkToEncounter();
     const Encounter& e = d.save().encounter;
     d.check(d.save().phase == Phase::EncounterReady && e.route == Route::Sinnoh && inSpan(e.species, 387, 493),
             "walking in Sinnoh meets a Sinnoh species");
@@ -49,7 +49,7 @@ void scenarioRegions(Driver& d, const std::string& phase) {
     d.check(d.screen().page == Page::Result && d.save().result == Result::Captured, "Sinnoh species captured");
     d.check(d.save().firstCapture[species - 1].route == Route::Sinnoh &&
             d.save().recent[d.save().recentSize - 1].route == Route::Sinnoh, "capture records Sinnoh");
-    d.check(rendered_text::contains("神奥 · 时间未知", theme::kMuted), "result names the Sinnoh region");
+    d.check(rendered_text::contains("神奥 · 2026-10-31", theme::kMuted), "result names the Sinnoh region");
     d.shot("sinnoh-captured");
     acknowledge(d);
     d.close();
@@ -103,9 +103,10 @@ void scenarioSchema6Upgrade(Driver& d, const std::string& phase) {
   d.check(d.save().firstCapture[15].route == Route::Forest && d.save().recent[0].species == 16 &&
           d.save().recent[0].route == Route::Forest, "old Forest record stays as history");
   if (phase == "schema6") {
+    if (d.screen().page == Page::DateWelcome) { d.select(0); d.select(7); d.frames(); }
     const Encounter& e = d.save().encounter;
     d.check(d.save().phase == Phase::ThrowReady && e.id == 2 && e.species == 72 && e.route == Route::Kanto &&
-            d.save().totalSteps == 1000 && d.save().explorationCredit == 400,
+            d.save().totalSteps == 1000 && d.save().explorationCredit == 0,
             "in-play Coast encounter moves to its Kanto region with accounts intact");
     d.check(d.screen().page == Page::Throw, "upgraded encounter opens the throw page");
     d.shot("schema6-upgraded");
@@ -114,7 +115,7 @@ void scenarioSchema6Upgrade(Driver& d, const std::string& phase) {
             "perfect throw captures the upgraded encounter");
     d.check(d.save().firstCapture[71].route == Route::Kanto && d.save().recentSize == 2 &&
             d.save().recent[1].route == Route::Kanto, "new capture records Kanto");
-    d.check(rendered_text::contains("关都 · 时间未知", theme::kMuted), "result names Kanto");
+    d.check(rendered_text::contains("关都 · 2026-10-31", theme::kMuted), "result names Kanto");
     d.shot("schema6-captured");
     acknowledge(d);
     d.homeMenu();

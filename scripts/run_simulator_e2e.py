@@ -30,7 +30,7 @@ CASES = {
     "language-capture": ("P1-19", "blank", [("capture", "english"), ("capture", "english-reload")]),
     "capture": ("P0-02", "blank", [("capture", "run"), ("capture", "reload")]),
     "capture-slow-save": ("P0-02", "blank", [("capture", "slow"), ("capture", "reload")]),
-    "battle-fixed": ("P0-02", "blank", [("capture", "fixed"), ("capture", "reload")]),
+    "battle-fixed": ("P0-02", "capture-fixed", [("capture", "fixed"), ("capture", "reload")]),
     "battle-cues": ("P0-02", "battle", [("battle", "cues"), ("battle", "reload")]),
     "capture-clock": ("P1-10", "blank", [("capture", "run"), ("clock", "captured"), ("clock", "reload")]),
     "throws": ("P0-03", "throw", [("throws", "run"), ("throws", "reload")]),
@@ -41,10 +41,7 @@ CASES = {
     **{f"encounter-history-{kind}": ("P0-19", f"history-{kind}",
        [("encounter-history", kind), ("encounter-history", f"{kind}-reload")])
        for kind in ("evolution", "branches", "pending")},
-    "encounter-queue": ("P0-20", "blank", [("encounter-queue", "run"), ("encounter-queue", "reload"),
-                                         ("encounter-queue", "consumed-reload"), ("encounter-queue", "filled-reload"),
-                                         ("encounter-queue", "banked-reload"),
-                                         ("encounter-queue", "refilled-reload")]),
+    "encounter-queue": ("P0-20", "blank", [("encounter-queue", "run"), ("encounter-queue", "reload")]),
     "encounter-queue-schema8": ("P0-20", "schema8-encounter.bin", [("encounter-queue", "schema8"), ("encounter-queue", "schema8-reload")]),
     "encounter-partner": ("P0-21", "evolution", [("encounter-partner", "run"), ("encounter-partner", "reload"),
                                                ("encounter-partner", "paused-reload"), ("encounter-partner", "settled-reload")]),
@@ -55,11 +52,12 @@ CASES = {
     "crash-partial": ("P0-08", "throw", [("crash", "partial-write"), ("crash", "reload-partial")]),
     "isolation": ("P1-09", "evolution", [("isolation", "run")]),
     "clock": ("P1-10", "blank", [("clock", "run"), ("clock", "reload")]),
-    "midnight": ("P1-11", "starter", [("clock", "midnight"), ("clock", "reload")]),
+    "midnight": ("P1-11", "clock-midnight", [("clock", "midnight"), ("clock", "reload")]),
     "migration": ("P1-12", "v1-3.bin", [("migration", "run"), ("migration", "reload")]),
     "migration-activity": ("P1-12", "schema3-activity.bin", [("migration", "activity")]),
     "migration-rule2": ("P1-12", "schema3-rule2.bin", [("migration", "rule2"), ("migration", "rule2-reload")]),
     "migration-schema6": ("P1-12", "schema6-coast.bin", [("migration", "schema6"), ("migration", "schema6-reload")]),
+    "migration-schema10-queue": ("P1-12", "schema10-queue", [("migration", "schema10-queue"), ("migration", "schema10-queue-reload")]),
     **{f"lifecycle-{kind}": ("P1-13", "throw" if kind.startswith("throw") else "starter", [("lifecycle", kind)])
        for kind in ("sleep", "close-save", "close-clock", "throw-focus", "throw-close")},
     "edges": ("P1-14", "edges", [("edges", "run")]),
@@ -173,17 +171,19 @@ def verify_language_save(save, snapshot_path):
     snapshot = json.loads(snapshot_path.read_text())
     valid = []
     # Schema9 appends its queue after the frozen schema8 language byte;
-    # schema10 places language at the end of its fixed prefix (offset 874).
+    # schema10 places language at the end of its fixed prefix (offset 874);
+    # schema11 adds today's encounter counter before language (offset 875).
     schema89_language_offset = (ROOT / "test/fixtures/simulator/schema8-encounter.bin").stat().st_size - 1
     schema10_language_offset = 874
+    schema11_language_offset = 875
     for path in save.glob("save-*.bin"):
         data = path.read_bytes()
         if len(data) < 23 or data[:4] != b"AVD1":
             continue
         schema, sequence, length, crc = struct.unpack_from("<HQII", data, 4)
-        if schema not in (8, 9, 10) or length != len(data) - 22 or zlib.crc32(data[:18] + data[22:]) != crc:
+        if schema not in (8, 9, 10, 11) or length != len(data) - 22 or zlib.crc32(data[:18] + data[22:]) != crc:
             continue
-        offset = schema10_language_offset if schema == 10 else schema89_language_offset
+        offset = schema11_language_offset if schema == 11 else schema10_language_offset if schema == 10 else schema89_language_offset
         if len(data) > offset and data[offset] in (0, 1):
             valid.append((sequence, data[offset]))
     if not valid or max(valid)[1] != snapshot["savedLanguage"] or snapshot["language"] != snapshot["savedLanguage"]:
@@ -270,7 +270,7 @@ def main():
                     after = json.loads((stage / "queue-restored.json").read_text())
                     keys = ("pendingEncounters", "encounterId", "species", "seed", "encounterPartner",
                             "encounterRoute", "nextEncounterId", "encounterQueue", "totalSteps",
-                            "explorationCredit", "explorationSpent", "accounts")
+                            "explorationCredit", "explorationSpent", "todayEncounters", "today", "accounts")
                     checks = {key: before[key] == after[key] for key in keys}
                     write_json(stage / "queue-restart-check.json", checks)
                     if not all(checks.values()):

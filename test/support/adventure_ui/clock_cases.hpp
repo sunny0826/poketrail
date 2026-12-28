@@ -56,7 +56,8 @@ void midnightAndSampling() {
   check(r.engine().view().totalSteps == 3 && r.engine().view().historySize == 1 &&
         r.engine().view().history[0].steps == 2 && r.engine().view().today.steps == 1,
         "delayed first three peaks cross midnight into their original day buckets");
-  check(r.engine().view().today.dayKey == 20261023 && r.engine().view().explorationCredit == 3,
+  check(r.engine().view().today.dayKey == 20261023 &&
+        r.engine().view().explorationCredit == (r.engine().view().phase == Phase::EncounterReady ? 0 : 3),
         "midnight preserves cumulative steps and unused credit");
   r.feedback(25); p.vibrationEnd = host_time_ms + 3000;
   walk(r, p, 6);
@@ -67,9 +68,12 @@ void midnightAndSampling() {
   openMenu(r, p); select(r, p, MenuItem::Settings); select(r, p, 0); select(r, p, 7);
   check(r.engine().view().clock.trusted && r.engine().view().today.steps == dailySteps,
         "ordinary same-day correction through UI preserves daily bucket");
-  p.fresh = true; p.imuError = false; p.rtcValid = false; idle(r, 1000); walk(r, p, 3);
-  check(!r.engine().view().clock.trusted && r.engine().view().undatedSteps == 3,
-        "invalid RTC candidate keeps walking but does not fabricate today dates");
+  p.fresh = true; p.imuError = false; p.rtcValid = false; idle(r, 1000);
+  const uint64_t stepsBeforeGate = r.engine().view().totalSteps;
+  walk(r, p, 3);
+  check(!r.engine().view().clock.trusted && r.screen().page == Page::DateWelcome &&
+        r.engine().view().totalSteps == stepsBeforeGate,
+        "invalid RTC blocks walking behind the date gate instead of fabricating dates");
 }
 void slowGaitAttribution() {
   for (unsigned period : {1600u, 2200u}) {

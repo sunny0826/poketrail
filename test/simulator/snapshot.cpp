@@ -20,7 +20,9 @@ void Driver::state(const std::string& name) {
     << ",\"nextEncounterId\":" << s.nextEncounterId
     << ",\"usedBalls\":" << unsigned(s.encounter.usedBalls) << ",\"ballsSpent\":" << s.ballsSpent
     << ",\"rosterRevision\":" << s.rosterRevision << ",\"recentSize\":" << unsigned(s.recentSize)
-    << ",\"undatedSteps\":" << s.undatedSteps << ",\"today\":{\"day\":" << s.today.dayKey << ",\"steps\":" << s.today.steps << ",\"epoch\":" << s.today.epoch << "}"
+    << ",\"undatedSteps\":" << s.undatedSteps << ",\"todayEncounters\":" << unsigned(s.today.encounters)
+    << ",\"today\":{\"day\":" << s.today.dayKey << ",\"steps\":" << s.today.steps
+    << ",\"epoch\":" << s.today.epoch << ",\"encounters\":" << unsigned(s.today.encounters) << "}"
     << ",\"rtcUtc\":" << rtcUtc()
     << ",\"clock\":{\"utc\":" << s.clock.anchor.utcSeconds << ",\"offset\":" << s.clock.offsetMinutes
     << ",\"trusted\":" << s.clock.trusted << ",\"epoch\":" << s.clock.calibrationEpoch << "}"
@@ -41,7 +43,7 @@ void Driver::state(const std::string& name) {
   for (unsigned i=0; i<s.historySize; ++i) {
     if(i) o << ',';
     o << "{\"day\":" << s.history[i].dayKey << ",\"steps\":" << s.history[i].steps
-      << ",\"epoch\":" << s.history[i].epoch << "}";
+      << ",\"epoch\":" << s.history[i].epoch << ",\"encounters\":" << unsigned(s.history[i].encounters) << "}";
   }
   o << "],\"accounts\":["; bool comma=false;
   for (unsigned id=1; id<=kSpeciesCount; ++id) if (registered(s,id)) {

@@ -7,7 +7,7 @@
 | `Home` | 关都～合众五地区场景（见[视觉设计](ui-scene-redesign.md#地区场景)）、遭遇／待捕捉横幅、日期与极大计数、步数缺失、恢复警告与可进化按钮；见[首页渲染](../../test/test_home_render.cpp)与[伙伴与进化 E2E](../../test/simulator/scenarios_progression.cpp) |
 | `Menu` | 一屏宫格（遭遇横幅 + 6 格 + 返回探索）与恢复警告；见[菜单宫格渲染检查](../../test/test_touch_menu_render.cpp) |
 | `Settings` | 设置页（日期与时间、语言 / Language、返回）；见[菜单宫格渲染检查](../../test/test_touch_menu_render.cpp) |
-| `DateWelcome` | 首次日期确认与未完成校时恢复；见[按键菜单渲染](../../test/test_button_menu_render.cpp)与[时钟 E2E](../../test/simulator/scenarios_environment.cpp) |
+| `DateWelcome` | 时间未知门禁：仅设置日期时间与语言 / Language 两个入口，提示设置前暂停全部功能；未完成校时恢复也停在此页；见[按键菜单渲染](../../test/test_button_menu_render.cpp)与[时钟 E2E](../../test/simulator/scenarios_environment.cpp) |
 | `Starter` | 初始伙伴选择（妙蛙种子 / 小火龙 / 杰尼龟）；见[按键菜单渲染](../../test/test_button_menu_render.cpp)与[捕获 E2E](../../test/simulator/scenarios_capture.cpp) |
 | `Routes` | 两页“选择地区”（关都～合众五地区预览）；见[地区选择 E2E](../../test/simulator/scenarios_regions.cpp) |
 | `Partners` | 伙伴列表、长名称与末页返回；见[菜单输出渲染](../../test/test_touch_menu_render.cpp)与[边界 E2E](../../test/simulator/scenarios_environment.cpp) |

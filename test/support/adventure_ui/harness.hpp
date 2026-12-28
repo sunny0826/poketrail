@@ -162,8 +162,11 @@ void walk(Runtime& r, TestPlatform& p, unsigned cycles) {
 }
 void start(Runtime& r) { check(r.begin(), "graphics allocated"); frame(r); }
 void skipDateAndStarter(Runtime& r, TestPlatform& p) {
-  check(r.screen().page == Page::DateWelcome, "first boot offers manual date or explicit skip");
-  select(r, p, 1); check(r.screen().page == Page::Starter, "skip reaches starter");
+  check(r.screen().page == Page::DateWelcome, "first boot requires setting the date");
+  select(r, p, 0);
+  check(r.screen().page == Page::Clock, "welcome opens the clock editor");
+  select(r, p, 7);
+  check(r.screen().page == Page::Starter, "setting time reaches starter");
   select(r, p, 0); check(r.screen().page == Page::Home, "starter reaches home");
 }
 }

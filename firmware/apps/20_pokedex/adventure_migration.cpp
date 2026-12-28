@@ -26,7 +26,7 @@ bool migrateLegacy(Save& s) {
     }
     if (!validate(s)) return false;
   }
-  if (s.schema < 2 || s.schema > 9 || !validate(s)) return false;
+  if (s.schema < 2 || s.schema > 10 || !validate(s)) return false;
   if (s.schema == 2) {
     for (size_t i = 151; i < speciesCapacity(3).count; ++i) {
       s.progress[i] = SpeciesProgress();
@@ -61,12 +61,18 @@ bool migrateLegacy(Save& s) {
     if (!validate(s)) return false;
     s.schema = 10;
   }
+  if (s.schema == 10) {
+    if (!validate(s)) return false;
+    upgradeToSchema11(s);
+  }
   return validate(s);
 }
 void upgradeToSchema4(Save& s) {
   s.explorationSpent = s.totalSteps - s.explorationCredit;
   if (s.encounter.id && s.encounter.ruleVersion == 2) s.encounter.ruleVersion = 3;
-  s.encounterTarget = nextEncounterTarget(mixRandom(uint32_t(s.bootGeneration) ^ uint32_t(s.totalSteps)));
+  s.encounterTarget = uint16_t(kLegacyEncounterMinSteps +
+      mixRandom(uint32_t(s.bootGeneration) ^ uint32_t(s.totalSteps)) %
+      (kLegacyEncounterMaxSteps - kLegacyEncounterMinSteps + 1));
   s.schema = 4;
 }
 void upgradeToSchema5(Save& s) {
@@ -81,5 +87,16 @@ void upgradeToSchema5(Save& s) {
     }
   }
   s.schema = 5;
+}
+void upgradeToSchema11(Save& s) {
+  if (s.encounterQueueSize) {
+    s.nextEncounterId -= s.encounterQueueSize;
+    s.encounterQueueSize = 0;
+    for (auto& queued : s.encounterQueue) queued = Encounter();
+  }
+  if (s.phase != Phase::Walking) s.explorationCredit = 0;
+  s.today.encounters = 0;
+  for (auto& day : s.history) day.encounters = 0;
+  s.schema = 11;
 }
 } }

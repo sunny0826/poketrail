@@ -21,6 +21,12 @@ void buildScenario(Save& s, TestScenario scenario, uint64_t sequence, i18n::Lang
   s.sequence = sequence;
   s.bootGeneration = 1;
   s.encounterTarget = 300;
+  s.clock.calibrated = true;
+  s.clock.dayHighWater = 20261022;
+  s.clock.offsetMinutes = 0;
+  s.today.dayKey = 20261022;
+  s.today.epoch = 0;
+  s.today.complete = true;
   if (scenario == TestScenario::AccountBalls) {
     starter(s);
     s.totalSteps = 2000;

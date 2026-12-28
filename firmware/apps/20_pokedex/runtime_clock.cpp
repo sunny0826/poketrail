@@ -122,7 +122,6 @@ void Runtime::continueClockWrite() {
       pollClock(platform_.now());
       const auto status = clockSyncStatus();
       if (status.trusted && !status.pending && !status.anomaly) {
-        dateSkipped_ = true;
         navigate(engine_.view().starter ? Page::Home : Page::Starter);
       } else {
         openClock();
@@ -140,7 +139,7 @@ void Runtime::continueClockWrite() {
   }
   auto verified = makeReading(candidate, platform_.now(), pending.targetOffsetMinutes, true);
   auto result = engine_.finishClockChange(pending.transactionId, verified);
-  if (result == CommandResult::Applied) { dateSkipped_ = true; navigate(engine_.view().starter ? Page::Home : Page::Starter); }
+  if (result == CommandResult::Applied) navigate(engine_.view().starter ? Page::Home : Page::Starter);
   else if (!engine_.savePending()) screen_.clockError = true;
   clockDeferred_ = true;
 }
@@ -238,7 +237,6 @@ const char* Runtime::resumeHostClock() {
       const bool ok = hostClockVerified(target, offset);
       clearHostClock();
       if (!ok) return "verify";
-      dateSkipped_ = true;
       if (screen_.page == Page::DateWelcome || screen_.page == Page::Clock)
         navigate(engine_.view().starter ? Page::Home : Page::Starter);
       return "ok";
@@ -262,7 +260,6 @@ const char* Runtime::resumeHostClock() {
     const bool ok = hostClockVerified(target, offset);
     clearHostClock();
     if (!ok) return "verify";
-    dateSkipped_ = true;
     if (screen_.page == Page::DateWelcome || screen_.page == Page::Clock)
       navigate(engine_.view().starter ? Page::Home : Page::Starter);
     return "ok";

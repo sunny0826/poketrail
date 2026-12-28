@@ -129,6 +129,11 @@ void Screens::encounterBanner(const ScreenState& s, const Save& v) {
   const int cx = b.x + b.width / 2, cy = b.y + b.height / 2;
   char text[64];
   if (!encounterWaiting(v)) {
+    if (v.today.encounters >= kDailyEncounterLimit) {
+      fitLine(tr(Text::DailyLimitReached), cy, b.width - 16, theme::kGold, false);
+      return;
+    }
+    if (v.phase != Phase::Walking) return;
     if (!remainingEncounters(v, v.route)) {
       bool all = true;
       for (uint8_t i = 0; i < kRegionCount; ++i) all = all && !remainingEncounters(v, regionAt(i));
@@ -196,8 +201,10 @@ void Screens::drawMainMenu(const ScreenState& s, const Engine& e, bool full) {
     const bool bannerChanged =
         waiting != snap_.encounterWaiting ||
         (waiting ? (v.phase != snap_.phase || pending != snap_.pendingEncounters)
-                 : (v.explorationCredit != snap_.explorationCredit ||
+                 : (v.phase != snap_.phase ||
+                    v.explorationCredit != snap_.explorationCredit ||
                     v.encounterTarget != snap_.encounterTarget ||
+                    v.today.encounters != snap_.todayEncounters ||
                     v.route != snap_.route || routeEx != snap_.routeExhausted ||
                     allEx != snap_.allExhausted));
     if (bannerChanged || (waiting && ((s.selected == 0) != (snap_.selected == 0) ||
@@ -257,6 +264,7 @@ void Screens::drawMainMenu(const ScreenState& s, const Engine& e, bool full) {
   snap_.pendingEncounters = pending;
   snap_.explorationCredit = v.explorationCredit;
   snap_.encounterTarget = v.encounterTarget;
+  snap_.todayEncounters = v.today.encounters;
   snap_.routeExhausted = routeEx;
   snap_.allExhausted = allEx;
 }

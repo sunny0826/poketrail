@@ -10,22 +10,22 @@ void chord(Runtime& r, bool leftFirst, unsigned delay = 80) {
 }
 void staggeredConfirmation(bool leftFirst, unsigned delay) {
   MemoryStore store; HostPlatform platform; Runtime r(store, platform); start(r);
+  select(r, 0); select(r, 7);
+  check(r.screen().page == Page::Starter && r.screen().selected == 0,
+        "setting the clock reaches starter selection");
   edge(r, false, true);
-  check(r.screen().page == Page::DateWelcome && r.screen().selected == 1,
-        "single key selects skip date before confirmation");
+  check(r.screen().selected == 1, "single key selects second starter before confirmation");
   buttons(leftFirst, !leftFirst); frame(r); idle(r, delay);
   check(r.screen().selected == 1, "first held key does not move the intended selection");
   buttons(true, true); frame(r); idle(r, 1000);
-  check(r.screen().page == Page::Starter && r.engine().view().starter == 0,
-        leftFirst ? "left then right confirms original skip-date selection" :
-                    "right then left confirms original skip-date selection");
+  check(r.screen().page == Page::Home && r.engine().view().starter == 4,
+        leftFirst ? "left then right confirms original starter selection" :
+                    "right then left confirms original starter selection");
   buttons(!leftFirst, leftFirst); frame(r); idle(r, 80);
   buttons(true, true); frame(r);
-  check(!r.engine().view().starter && r.screen().selected == 0,
+  check(r.engine().view().starter == 4 && r.screen().page == Page::Home,
         "partial release and re-press cannot confirm on the new page");
-  release(r); chord(r, !leftFirst); release(r);
-  check(r.engine().view().starter == 1 && r.screen().page == Page::Home,
-        "fresh staggered chord after full release chooses starter once");
+  release(r);
 }
 void singleAndNonOverlapping() {
   MemoryStore store; HostPlatform platform; Runtime r(store, platform); start(r);
@@ -42,7 +42,7 @@ void singleAndNonOverlapping() {
   buttons(true, false); frame(r); idle(r, 30100);
   check(!r.dimmed() && r.screen().selected == 1, "holding a key keeps menu awake without movement");
   buttons(true, true); frame(r);
-  check(r.screen().page == Page::Starter, "slow overlapping chord has no arbitrary timing cutoff");
+  check(r.screen().page == Page::Language, "slow overlapping chord has no arbitrary timing cutoff");
   release(r);
 }
 void clockAndSamePage() {
@@ -75,10 +75,10 @@ void touchCancelsPending() {
   buttons(false, false); touch.x = 20; touch.y = 276; touch.pressed = true; frame(r);
   touch = HostTouchDetail(); frame(r);
   check(r.screen().selected == 1, "touch on release frame takes precedence over pending single key");
-  buttons(true, false); frame(r); tap(r, 233, 276); release(r);
-  check(r.screen().page == Page::Starter && r.screen().selected == 0,
+  buttons(true, false); frame(r); tap(r, 233, 238); release(r);
+  check(r.screen().page == Page::Clock && r.screen().selected == 0,
         "valid click release acts once and cancels key navigation on next page");
-  select(r, 3); select(r, 0); select(r, 0);
+  select(r, 0);
   buttons(false, true); frame(r); tap(r, 233, 380); release(r);
   check(!r.screen().editing && r.screen().selected == 0,
         "touch ending clock editing cancels pending key without moving field");
@@ -93,7 +93,7 @@ void wakeAndRecords() {
   M5.powerClick(); frame(r); idle(r, 160);
   check(!r.dimmed() && r.screen().page == Page::DateWelcome && r.screen().selected == 1,
         "power wakes without executing the held staggered chord");
-  release(r); chord(r, false); release(r); select(r, 0);
+  release(r); select(r, 0); select(r, 7); select(r, 0);
   openMenu(r); select(r, MenuItem::Records); select(r, 1);
   check(r.screen().page == Page::Recent && menuCount(r.screen(), r.engine()) == 1,
         "empty recent records still have a return item");
@@ -106,7 +106,8 @@ void wakeAndRecords() {
 }
 void retryOnce() {
   MemoryStore store; HostPlatform platform; Runtime r(store, platform); start(r);
-  select(r, 1); store.fail = true; chord(r, true); release(r);
+  select(r, 0); select(r, 7);
+  store.fail = true; select(r, 0);
   check(r.screen().page == Page::Error && r.engine().savePending() && !r.engine().view().starter,
         "failed starter commit shows no reward");
   chord(r, false); idle(r, 1000);
@@ -121,7 +122,7 @@ void retryOnce() {
 }
 void seedEncounter(MemoryStore& store) {
   Engine e(store); check(e.begin() == CommandResult::Applied, "encounter fixture boots");
-  e.chooseStarter(1); step(e, 1, 5000); e.checkpoint();
+  e.chooseStarter(1); calibrateFixture(e); step(e, 1, 5000); e.checkpoint();
 }
 BattleView battleView(const Runtime& r, bool practice) { return practice ? r.practiceView() : r.engine().battleView(); }
 void pauseAndResume(bool practice) {
@@ -210,7 +211,7 @@ void checkNoRepeat(Runtime& r) {
 void repeatAndPressedSuite() {
   MemoryStore sClock, sSmall, sLarge, sActive;
   legacyOwned(sSmall, {1, 4}); legacyOwned(sLarge, {1, 4, 25, 133, 138, 139});
-  { Engine e(sActive); e.begin(); e.chooseStarter(1); step(e, 1, 7500); e.checkpoint(); }
+  { Engine e(sActive); e.begin(); e.chooseStarter(1); calibrateFixture(e); step(e, 1, 7500); e.checkpoint(); }
   HostPlatform platform;
   {
     Runtime r(sClock, platform); start(r); select(r, 0); checkNoRepeat(r);

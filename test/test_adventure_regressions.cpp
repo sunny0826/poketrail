@@ -185,7 +185,11 @@ void clockEdges() {
     const Save& s = w->engine.view();
     const bool abnormal = drift > 120000 || drift < -120000;
     expect(s.clock.anomaly == abnormal, "step timestamp checks the inclusive 120-second drift limit");
-    expect(s.totalSteps == 1 && s.explorationCredit == 1, "anomalous time preserves cumulative steps and credit");
+    const bool triggered = s.phase == Phase::EncounterReady;
+    expect(s.totalSteps == 1 && (abnormal ? s.explorationCredit == 0
+                                           : triggered ? (s.explorationCredit == 0 && s.explorationSpent == 1)
+                                                       : s.explorationCredit == 1),
+           "anomalous time preserves cumulative steps and credit");
     if (abnormal) expect(s.clock.dayHighWater == 20261022 && s.undatedSteps == 1,
                         "anomalous time cannot advance the day watermark");
   }
@@ -285,7 +289,8 @@ void idleClockNoCheckpoint() {
          "steady-state clock poll does not dirty the save for checkpoint");
 
   w->step(w->reading(utc + 61, 62000));
-  expect(w->engine.checkpoint() == CommandResult::Applied &&
+  const CommandResult checkpoint = w->engine.checkpoint();
+  expect((checkpoint == CommandResult::Applied || checkpoint == CommandResult::Duplicate) &&
          w->slots.writes == writes + 1 && w->engine.view().today.steps == 1,
          "walking still checkpoints normally after steady-state clock polls");
 

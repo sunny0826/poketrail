@@ -7,7 +7,7 @@ class WakeContentPlatform : public PowerPlatform {
   bool inspectWake = false, sawReadableWake = false;
   void brightness(uint8_t value) override {
     if (inspectWake && value) {
-      sawReadableWake = rendered_text::contains("今日 --", theme::kText) &&
+      sawReadableWake = rendered_text::contains("今日已记录", theme::kMuted) &&
                         rendered_text::contains("左 / 右键打开菜单", theme::kMuted);
       check(sawReadableWake, "first illuminated home already shows its status and menu instruction");
       inspectWake = false;
@@ -317,8 +317,11 @@ void encounterDoublePulseAndSuppression() {
     Engine engine(store);
     check(engine.begin() == CommandResult::Applied && engine.chooseStarter(1) == CommandResult::Applied,
           "encounter haptic fixture boots");
+    calibrateFixture(engine);
     step(engine, 1, engine.view().encounterTarget - 1);
-    check(engine.checkpoint() == CommandResult::Applied, "encounter haptic fixture checkpoints");
+    const auto checkpoint = engine.checkpoint();
+    check(checkpoint == CommandResult::Applied || checkpoint == CommandResult::Duplicate,
+          "encounter haptic fixture checkpoints");
   }
   HapticPowerPlatform platform; platform.forceInactive = true;
   Runtime runtime(store, platform); start(runtime); platform.calls.clear();

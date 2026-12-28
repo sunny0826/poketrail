@@ -1,248 +1,197 @@
-#include "support/progression/harness.hpp"
-#include "adventure_migration.hpp"
-#include <algorithm>
+#include "support/adventure_test/harness.hpp"
 
-static void checksum(std::vector<uint8_t>& bytes) {
-  std::vector<uint8_t> covered(bytes.begin(), bytes.begin() + 18);
-  covered.insert(covered.end(), bytes.begin() + 22, bytes.end());
-  const uint32_t crc = codec::crc32(covered.data(), covered.size());
-  for (unsigned i = 0; i < 4; ++i) bytes[18 + i] = uint8_t(crc >> (8 * i));
+static std::vector<uint8_t> encodeBytes(const Save& s) {
+  std::vector<uint8_t> out(codec::maxEncodedSize);
+  size_t n = 0;
+  CHECK(codec::encode(s, out.data(), out.size(), n));
+  out.resize(n);
+  return out;
 }
-static void sameEncounter(const Encounter& a, const Encounter& b) {
-  CHECK(a.id == b.id && a.species == b.species && a.partner == b.partner &&
-        a.route == b.route && a.seed == b.seed && a.ruleVersion == b.ruleVersion);
+
+static void singleEncounterAndDailyLimit() {
+  World w(true);
+  const uint16_t firstTarget = w.e.view().encounterTarget;
+  CHECK(firstTarget >= kEncounterMinSteps && firstTarget <= kEncounterMaxSteps);
+  w.steps(firstTarget - 1);
+  CHECK(w.e.view().phase == Phase::Walking && w.e.view().explorationCredit == firstTarget - 1);
+  w.steps(1);
+  const Save& s = w.e.view();
+  CHECK(s.phase == Phase::EncounterReady && s.explorationCredit == 0);
+  CHECK(s.explorationSpent == firstTarget && s.today.encounters == 1);
+  CHECK(s.encounterQueueSize == 0 && pendingEncounterCount(s) == 1);
+  const uint64_t totalAtTrigger = s.totalSteps;
+  const uint64_t walkedAtTrigger = s.progress[0].walked;
+  w.steps(100);
+  CHECK(w.e.view().phase == Phase::EncounterReady && w.e.view().explorationCredit == 0);
+  CHECK(w.e.view().totalSteps == totalAtTrigger + 100);
+  CHECK(w.e.view().progress[0].walked == walkedAtTrigger + 100);
+  CHECK(w.e.view().today.steps == firstTarget + 100);
+  CHECK(w.e.retreat() == CommandResult::Applied);
+  CHECK(w.e.acknowledgeResult(w.e.view().encounter.id, 7) == CommandResult::Applied);
+  CHECK(w.e.view().phase == Phase::Walking && !w.e.view().encounter.id);
+  CHECK(w.e.view().explorationCredit == 0);
+  w.walkToEncounter();
+  CHECK(w.e.view().phase == Phase::EncounterReady && w.e.view().today.encounters == 2);
+  CHECK(w.e.view().encounterQueueSize == 0);
+  CHECK(w.e.retreat() == CommandResult::Applied);
+  CHECK(w.e.acknowledgeResult(w.e.view().encounter.id, 7) == CommandResult::Applied);
+  const uint64_t totalBeforeLimit = w.e.view().totalSteps;
+  w.steps(6000);
+  CHECK(w.e.view().phase == Phase::Walking && w.e.view().today.encounters == 2);
+  CHECK(w.e.view().explorationCredit == 0 && w.e.view().explorationSpent > firstTarget);
+  CHECK(w.e.view().totalSteps == totalBeforeLimit + 6000);
+  w.now += 86400000u;
+  CHECK(w.e.observeClock(w.clock()) == CommandResult::Applied);
+  CHECK(w.e.view().today.encounters == 0 && w.e.view().history[0].encounters == 2);
+  CHECK(w.e.view().today.steps == 0 && w.e.view().explorationCredit == 0);
+  w.walkToEncounter();
+  CHECK(w.e.view().phase == Phase::EncounterReady && w.e.view().today.encounters == 1);
+  CHECK(w.e.view().explorationSpent > firstTarget);
+  std::puts("PASS single encounter, paused exploration, daily limit and cross-day reset");
 }
-static void capacityAndFifo() {
-  auto save = fixture(1, 20000); save->progress[0].walked = 20000;
-  setOwned(*save, 4); setRegistered(*save, 4);
-  MemoryStore store; store.disk = encoded(*save); Engine e(store);
+
+static void batchCrossingResetsCredit() {
+  World w(true);
+  const uint16_t target = w.e.view().encounterTarget;
+  w.steps(target - 1);
+  CHECK(w.e.view().explorationCredit == target - 1);
+  w.store.failBefore = true;
+  StepEvent events[5];
+  for (unsigned i = 0; i < 5; ++i) {
+    w.now += 500;
+    events[i].batchId = w.e.view().lastStepBatch + 1 + i;
+    events[i].partner = w.e.view().partner;
+    events[i].clock = w.clock();
+  }
+  CHECK(w.e.observeSteps(events, 5, 9) == CommandResult::StorageError);
+  CHECK(w.e.view().phase == Phase::Walking && w.e.view().totalSteps == target - 1);
+  w.store.failBefore = false;
+  CHECK(w.e.retrySave() == CommandResult::Applied);
+  CHECK(w.e.view().phase == Phase::EncounterReady && w.e.view().explorationCredit == 0);
+  CHECK(w.e.view().explorationSpent == target);
+  CHECK(w.e.view().totalSteps == target + 4);
+  CHECK(w.e.view().today.encounters == 1 && w.e.view().today.steps == target + 4);
+  CHECK(w.e.view().progress[0].walked == target + 4);
+  std::puts("PASS batch crossing target keeps no post-trigger credit");
+}
+
+static void timeUnknownPausesExploration() {
+  World w(false);
+  w.steps(50);
+  CHECK(w.e.view().totalSteps == 50 && w.e.view().undatedSteps == 50);
+  CHECK(w.e.view().explorationCredit == 0 && w.e.view().phase == Phase::Walking);
+  CHECK(w.e.view().today.encounters == 0);
+  w.calibrate();
+  w.steps(1);
+  const bool triggered = w.e.view().phase == Phase::EncounterReady;
+  CHECK(triggered ? (w.e.view().explorationCredit == 0 && w.e.view().explorationSpent == 1)
+                  : w.e.view().explorationCredit == 1);
+  std::puts("PASS unknown time pauses exploration credit and encounters");
+}
+
+static std::unique_ptr<Save> schema10EncounterSave() {
+  std::unique_ptr<Save> s(new Save);
+  s->schema = 10; s->sequence = 12; s->bootGeneration = 4;
+  s->starter = s->partner = 1; s->rosterRevision = 1;
+  setRegistered(*s, 1); setOwned(*s, 1);
+  s->route = Route::Kanto; s->encounterTarget = 300;
+  s->totalSteps = 3000; s->undatedSteps = 3000;
+  s->explorationSpent = 900; s->explorationCredit = 2100;
+  s->nextEncounterId = 4; s->phase = Phase::EncounterReady;
+  s->encounter.id = 1; s->encounter.species = 4; s->encounter.partner = 1;
+  s->encounter.route = Route::Kanto; s->encounter.seed = 77;
+  s->encounterQueueSize = 2;
+  for (size_t i = 0; i < 2; ++i) {
+    Encounter& e = s->encounterQueue[i];
+    e.id = 2 + i; e.species = i ? 13 : 10; e.partner = 1;
+    e.route = Route::Kanto; e.seed = 100 + uint32_t(i);
+  }
+  s->clock.calibrated = true; s->clock.trusted = true; s->clock.offsetMinutes = 0;
+  s->clock.dayHighWater = 20261022;
+  s->clock.anchor.trusted = true; s->clock.anchor.utcSeconds = 1792670400LL;
+  s->clock.anchor.offsetMinutes = 0; s->clock.anchor.dayKey = 20261022;
+  s->clock.anchor.bootGeneration = 1; s->clock.anchor.calibrationEpoch = 0;
+  s->today.dayKey = 20261022; s->today.epoch = 0; s->today.complete = true;
+  CHECK(validate(*s));
+  return s;
+}
+
+static void schema10QueueMigration() {
+  auto s = schema10EncounterSave();
+  const auto bytes = encodeBytes(*s);
+  MemoryStore store; store.disk = bytes;
+  Engine e(store);
   CHECK(e.begin() == CommandResult::Applied);
-  CHECK(steps(e, 1, 1) == CommandResult::Applied);
-  CHECK(pendingEncounterCount(e.view()) == 32 && e.view().encounterQueueSize == 31);
-  const uint64_t spent = e.view().explorationSpent, credit = e.view().explorationCredit;
-  CHECK(credit > e.view().encounterTarget && credit + spent == 20001);
-  CHECK(steps(e, 10, 1) == CommandResult::Applied);
-  CHECK(e.view().explorationSpent == spent && e.view().explorationCredit == credit + 10);
-  const Save frozen = e.view();
-  CHECK(e.selectPartner(4) == CommandResult::Applied);
-  sameEncounter(e.view().encounter, frozen.encounter);
-  for (size_t i = 0; i < 31; ++i) sameEncounter(e.view().encounterQueue[i], frozen.encounterQueue[i]);
-  CHECK(e.selectPartner(1) == CommandResult::Applied);
-  CHECK(e.evolve(request(e, 1, 2), clockFor(e)) == CommandResult::Applied);
-  sameEncounter(e.view().encounter, frozen.encounter);
-  for (size_t i = 0; i < 31; ++i) sameEncounter(e.view().encounterQueue[i], frozen.encounterQueue[i]);
-  CHECK(!owns(e.view(), 1) && registered(e.view(), 1));
-  CHECK(e.startBattle(0) == CommandResult::Applied && pendingEncounterCount(e.view()) == 31);
-  CHECK(e.retreat() == CommandResult::Applied && pendingEncounterCount(e.view()) == 31);
-  CHECK(e.acknowledgeResult(frozen.encounter.id, 456) == CommandResult::Applied);
-  sameEncounter(e.view().encounter, frozen.encounterQueue[0]);
-  CHECK(pendingEncounterCount(e.view()) == 31);
-  CHECK(e.view().explorationSpent == spent && e.view().explorationCredit == frozen.explorationCredit);
-  CHECK(e.checkpoint() == CommandResult::Duplicate);
-  Engine reboot(store); CHECK(reboot.begin() == CommandResult::Applied);
-  sameEncounter(reboot.view().encounter, frozen.encounterQueue[0]);
-  CHECK(pendingEncounterCount(reboot.view()) == 31);
-  CHECK(steps(reboot, 1, 2) == CommandResult::Applied);
-  CHECK(pendingEncounterCount(reboot.view()) == 32);
-  CHECK(reboot.view().encounterQueue[30].partner == 2);
-  CHECK(reboot.view().explorationSpent == spent + frozen.encounterTarget);
-  CHECK(reboot.view().explorationSpent + reboot.view().explorationCredit == reboot.view().totalSteps);
-  CHECK(reboot.startBattle(0) == CommandResult::Applied);
-  // A loaded schema9 encounter can name a departed form until battle starts.
-  CHECK(reboot.view().encounter.partner == 2 && reboot.view().partner == 2);
-  CHECK(reboot.checkpoint() == CommandResult::Deferred);
-  CHECK(reboot.retreat() == CommandResult::Applied);
+  const Save& m = e.view();
+  CHECK(m.schema == kSchemaVersion && m.schema == 11);
+  CHECK(m.encounterQueueSize == 0);
+  for (const auto& q : m.encounterQueue) CHECK(!q.id && !q.species);
+  CHECK(m.nextEncounterId == 2 && m.encounter.id == 1 && m.encounter.species == 4);
+  CHECK(m.phase == Phase::EncounterReady && m.explorationCredit == 0 && m.explorationSpent == 900);
+  CHECK(m.today.encounters == 0 && m.historySize == 0);
+  CHECK(validate(m));
+
+  Save walking = *s;
+  walking.phase = Phase::Walking; walking.encounter = Encounter();
+  walking.encounterQueueSize = 0; walking.nextEncounterId = 1;
+  for (auto& q : walking.encounterQueue) q = Encounter();
+  walking.explorationSpent = 0; walking.explorationCredit = 3000;
+  CHECK(validate(walking));
+  MemoryStore ws; ws.disk = encodeBytes(walking);
+  Engine we(ws);
+  CHECK(we.begin() == CommandResult::Applied);
+  CHECK(we.view().schema == 11 && we.view().explorationCredit == 3000 &&
+        we.view().explorationSpent == 0);
+
+  Save bad = m; bad.encounterQueueSize = 1; CHECK(!validate(bad));
+  bad = m; bad.encounterQueue[0].id = 9; CHECK(!validate(bad));
+  bad = m; bad.today.encounters = 3; CHECK(!validate(bad));
+  bad = m; bad.today.encounters = 2; CHECK(!validate(bad));
+  bad = m; bad.today.encounters = 1; CHECK(validate(bad));
+  bad = m; bad.encounterTarget = 0; CHECK(!validate(bad));
+  bad = m; bad.encounterTarget = 5001; CHECK(!validate(bad));
+  bad = m; bad.explorationCredit = 2101; CHECK(!validate(bad));
+  bad = m; bad.explorationSpent = 0; CHECK(!validate(bad));
+  bad = m; bad.history[0].dayKey = 20261021; bad.history[0].encounters = 3;
+  bad.historySize = 1; CHECK(!validate(bad));
+  std::puts("PASS schema10 queue migration clears queue, keeps current encounter and schema11 ledger rules");
 }
-static void drainBankedQueue() {
-  auto save = fixture(1, 20000);
-  MemoryStore store; store.disk = encoded(*save); Engine e(store);
-  CHECK(e.begin() == CommandResult::Applied && steps(e, 1, 1) == CommandResult::Applied);
-  const uint64_t credit = e.view().explorationCredit, spent = e.view().explorationSpent;
-  CHECK(pendingEncounterCount(e.view()) == 32 && credit > e.view().encounterTarget);
-  for (unsigned remaining = 32; remaining; --remaining) {
-    const uint64_t id = e.view().encounter.id;
-    if (remaining % 3 == 0) {
-      CHECK(e.startBattle(0) == CommandResult::Applied);
-      CHECK(e.retreat() == CommandResult::Applied);
-    } else {
-      win(e);
-      CHECK(e.beginThrow(AttemptKey(id, 1), 0) == CommandResult::Applied);
-      const uint32_t press = e.throwView().targetMs + (remaining % 3 == 1 ? 0 : 181);
-      CHECK(e.pressThrow(AttemptKey(id, 1), press, clockFor(e)) == CommandResult::Applied);
-      if (e.view().phase == Phase::ThrowReady) {
-        CHECK(e.beginThrow(AttemptKey(id, 2), 0) == CommandResult::Applied);
-        CHECK(e.tick(e.throwView().targetMs + 181, clockFor(e)) == CommandResult::Applied);
-      }
-      CHECK(e.view().phase == Phase::Resolved);
-    }
-    CHECK(pendingEncounterCount(e.view()) == remaining - 1);
-    if (remaining == 32 || remaining == 1) {
-      const auto visible = encoded(e.view()); store.before = true;
-      CHECK(e.acknowledgeResult(id, 456) == CommandResult::StorageError);
-      const auto frozen = store.attempt;
-      CHECK(encoded(e.view()) == visible);
-      CHECK(e.retrySave() == CommandResult::StorageError && store.attempt == frozen);
-      store.before = false;
-      CHECK(e.retrySave() == CommandResult::Applied && store.disk == frozen);
-    } else CHECK(e.acknowledgeResult(id, 456) == CommandResult::Applied);
-    const auto confirmed = encoded(e.view());
-    CHECK(e.acknowledgeResult(id, 456) == CommandResult::InvalidPhase);
-    CHECK(encoded(e.view()) == confirmed);
-    CHECK(pendingEncounterCount(e.view()) == remaining - 1);
-    CHECK(e.view().explorationCredit == credit && e.view().explorationSpent == spent);
-  }
-  CHECK(e.view().phase == Phase::Walking && !e.view().encounter.id);
-  Engine reboot(store); CHECK(reboot.begin() == CommandResult::Applied);
-  CHECK(pendingEncounterCount(reboot.view()) == 0 && reboot.view().explorationCredit == credit);
-  CHECK(steps(reboot, 1, 1) == CommandResult::Applied);
-  CHECK(pendingEncounterCount(reboot.view()) > 0);
-  CHECK(reboot.view().explorationCredit + reboot.view().explorationSpent == reboot.view().totalSteps);
+
+static void schema11Codec() {
+  Save s;
+  s.schema = 11; s.sequence = 3; s.bootGeneration = 1;
+  s.starter = s.partner = 1; s.rosterRevision = 1;
+  setRegistered(s, 1); setOwned(s, 1);
+  s.totalSteps = 10; s.explorationSpent = 3; s.explorationCredit = 0;
+  s.encounterTarget = 2; s.nextEncounterId = 4;
+  s.clock.calibrated = true; s.clock.trusted = true; s.clock.offsetMinutes = 0;
+  s.clock.dayHighWater = 20261022;
+  s.clock.anchor.trusted = true; s.clock.anchor.utcSeconds = 1792670400LL;
+  s.clock.anchor.offsetMinutes = 0; s.clock.anchor.dayKey = 20261022;
+  s.clock.anchor.bootGeneration = 1; s.clock.anchor.calibrationEpoch = 0;
+  s.today.dayKey = 20261022; s.today.epoch = 0; s.today.complete = true;
+  s.today.encounters = 1;
+  s.history[0].dayKey = 20261021; s.history[0].epoch = 0; s.history[0].complete = true;
+  s.history[0].encounters = 2; s.historySize = 1;
+  CHECK(validate(s));
+  const auto bytes = encodeBytes(s);
+  CHECK(bytes[codec::kSchema11LanguageOffset] == 0);
+  Save back;
+  CHECK(codec::decode(bytes.data(), bytes.size(), back) == codec::DecodeStatus::Ok);
+  CHECK(back.today.encounters == 1 && back.history[0].encounters == 2);
+  CHECK(encodeBytes(back) == bytes);
+  Save english = s; english.language = pokedex::i18n::Language::English;
+  const auto englishBytes = encodeBytes(english);
+  CHECK(englishBytes[codec::kSchema11LanguageOffset] == 1);
+  std::puts("PASS schema11 codec serializes today and history encounter counts");
 }
-static void retryAndRecovery() {
-  MemoryStore store; Engine e(store); CHECK(e.begin() == CommandResult::Applied);
-  CHECK(e.chooseStarter(1) == CommandResult::Applied);
-  CHECK(steps(e, e.view().encounterTarget, 1) == CommandResult::Applied);
-  CHECK(steps(e, e.view().encounterTarget - 1, 1) == CommandResult::Applied);
-  const auto visible = encoded(e.view()); store.before = true;
-  CHECK(steps(e, 1, 1) == CommandResult::StorageError);
-  const auto frozen = store.attempt;
-  CHECK(encoded(e.view()) == visible && pendingEncounterCount(e.view()) == 1);
-  CHECK(e.retrySave() == CommandResult::StorageError && store.attempt == frozen);
-  store.before = false; CHECK(e.retrySave() == CommandResult::Applied && store.disk == frozen);
-  CHECK(pendingEncounterCount(e.view()) == 2);
-  CHECK(e.retreat() == CommandResult::Applied);
-  const auto resolved = encoded(e.view()); const Encounter next = e.view().encounterQueue[0];
-  store.before = true;
-  CHECK(e.acknowledgeResult(e.view().encounter.id, 999) == CommandResult::StorageError);
-  CHECK(encoded(e.view()) == resolved); const auto pop = store.attempt;
-  CHECK(e.retrySave() == CommandResult::StorageError && store.attempt == pop);
-  store.before = false; CHECK(e.retrySave() == CommandResult::Applied && store.disk == pop);
-  sameEncounter(e.view().encounter, next);
-  CHECK(e.startBattle(0) == CommandResult::Applied);
-  CHECK(e.requestPause() == CommandResult::Applied);
-  CHECK(e.tick(e.battleView().targetMs + 181, clockFor(e)) == CommandResult::Applied);
-  CHECK(e.checkpoint() == CommandResult::Applied);
-  Engine reboot(store); CHECK(reboot.begin() == CommandResult::Applied);
-  CHECK(reboot.view().phase == Phase::EncounterReady); sameEncounter(reboot.view().encounter, next);
-}
-static void frameHeader(std::vector<uint8_t>& bytes) {
-  const uint32_t payload = uint32_t(bytes.size() - codec::kHeaderSize);
-  for (unsigned i = 0; i < 4; ++i) bytes[14 + i] = uint8_t(payload >> (8 * i));
-  checksum(bytes);
-}
-static void semanticCorruption() {
-  auto save = fixture(1, 3000); MemoryStore store; store.disk = encoded(*save); Engine e(store);
-  CHECK(e.begin() == CommandResult::Applied && steps(e, 1, 1) == CommandResult::Applied);
-  Save s9 = e.view(); s9.schema = 9;
-  const auto legal9 = encoded(s9);
-  constexpr size_t width = 35;
-  const size_t start9 = legal9.size() - 1 - 31 * width;
-  for (unsigned kind = 0; kind < 8; ++kind) {
-    auto bad = legal9;
-    if (kind == 0) bad[start9] = 32;
-    if (kind == 1) bad[start9 + 1] = 0;
-    if (kind == 2) { bad[start9 + 9] = uint8_t(e.view().encounter.species); bad[start9 + 10] = 0; }
-    if (kind == 3) bad[start9 + 11] = 0;
-    if (kind == 4) bad[start9 + 13] = uint8_t(Route::Unova);
-    if (kind == 5) bad[start9 + 20] = 1;
-    if (kind == 6) bad[start9 + 22] = 1;
-    if (kind == 7) bad.back() = 1;
-    checksum(bad); Save out;
-    CHECK(codec::decode(bad.data(), bad.size(), out) == codec::DecodeStatus::Corrupt);
-  }
-  const auto legal10 = encoded(e.view());
-  const size_t start10 = codec::kSchema10LanguageOffset + 3; // after language + historySize(0) + recentSize(0)
-  CHECK(legal10[start10] == e.view().encounterQueueSize);
-  for (unsigned kind = 0; kind < 7; ++kind) {
-    auto bad = legal10;
-    if (kind == 0) bad[start10] = 32;
-    if (kind == 1) bad[start10 + 1] = 0;
-    if (kind == 2) { bad[start10 + 9] = uint8_t(e.view().encounter.species); bad[start10 + 10] = 0; }
-    if (kind == 3) bad[start10 + 11] = 0;
-    if (kind == 4) bad[start10 + 13] = uint8_t(Route::Unova);
-    if (kind == 5) bad[start10 + 20] = 1;
-    if (kind == 6) bad[start10 + 22] = 1;
-    checksum(bad); Save out;
-    CHECK(codec::decode(bad.data(), bad.size(), out) == codec::DecodeStatus::Corrupt);
-  }
-  auto truncated = legal10; truncated.pop_back(); frameHeader(truncated);
-  Save out;
-  CHECK(codec::decode(truncated.data(), truncated.size(), out) == codec::DecodeStatus::Corrupt);
-  auto trailing = legal10; trailing.push_back(0); frameHeader(trailing);
-  CHECK(codec::decode(trailing.data(), trailing.size(), out) == codec::DecodeStatus::Corrupt);
-  Save old = e.view(); old.schema = 8; CHECK(!validate(old));
-  size_t written = 99; std::vector<uint8_t> bytes(codec::maxEncodedSize);
-  CHECK(!codec::encode(old, bytes.data(), bytes.size(), written) && written == 0);
-}
-static void schema8Migration() {
-  auto old = fixture(1, 1000); old->schema = 8; old->nextEncounterId = 2;
-  old->legacyChargedCount = 1; old->explorationSpent = 500; old->explorationCredit = 500;
-  old->encounter.id = 1; old->encounter.species = 4; old->encounter.partner = 1;
-  old->encounter.route = Route::Kanto; old->encounter.seed = 123; old->encounter.ruleVersion = 1;
-  for (auto& a : old->encounter.attempts) a.ruleVersion = 1;
-  old->phase = Phase::ThrowReady; old->result = Result::Won; old->ballsSpent = 1;
-  struct Byte { size_t offset; uint8_t value; };
-  const Byte nonzero[] = {
-    {0,65},{1,86},{2,68},{3,49},{4,8},{6,19},{14,11},{15,190},
-    {18,118},{19,148},{20,35},{21,169},{22,1},{24,1},{26,3},{27,1},
-    {33857,232},{33858,3},{33865,244},{33866,1},{33873,232},{33874,3},
-    {38042,1},{38054,2},{38062,3},{38063,1},{38064,1},{38072,4},{38074,1},
-    {38076,3},{38077,123},{38081,1},{38089,1},{38096,1},{38098,1},
-    {48572,1},{48580,1},{48589,1},{48662,44},{48663,1},{48664,244},{48665,1}
-  };
-  std::vector<uint8_t> bytes(48673);
-  for (const auto b : nonzero) bytes[b.offset] = b.value;
-  old->sequence = 19;
-  CHECK(encoded(*old) == bytes);
-  Save decoded;
-  CHECK(codec::decode(bytes.data(), bytes.size(), decoded) == codec::DecodeStatus::Ok);
-  CHECK(decoded.schema == 8 && encoded(decoded) == bytes);
-  CHECK(migrateLegacy(decoded) && decoded.schema == kSchemaVersion && !decoded.encounterQueueSize);
-  sameEncounter(decoded.encounter, old->encounter);
-  CHECK(decoded.phase == old->phase && decoded.ballsSpent == old->ballsSpent &&
-        decoded.explorationCredit == old->explorationCredit && decoded.nextEncounterId == old->nextEncounterId);
-  Save invalid = *old; invalid.encounter.partner = 2; setRegistered(invalid, 2);
-  CHECK(!validate(invalid)); invalid.schema = 9; CHECK(validate(invalid));
-  invalid.schema = kSchemaVersion; CHECK(validate(invalid));
-}
-static void exhaustedPool() {
-  auto save = fixture(1, 3000);
-  for (uint16_t id = 1; id <= kSpeciesCount; ++id)
-    if (id < 4 || id > 9) setRegistered(*save, id);
-  MemoryStore store; store.disk = encoded(*save); Engine e(store);
-  CHECK(e.begin() == CommandResult::Applied && steps(e, 1, 1) == CommandResult::Applied);
-  CHECK(pendingEncounterCount(e.view()) == 2 && remainingEncounters(e.view(), Route::Kanto) == 0);
-  CHECK(e.view().encounter.species != e.view().encounterQueue[0].species);
-  const uint64_t spent = e.view().explorationSpent, credit = e.view().explorationCredit;
-  CHECK(credit >= e.view().encounterTarget);
-  CHECK(steps(e, 5, 1) == CommandResult::Applied && e.view().explorationSpent == spent &&
-        e.view().explorationCredit == credit + 5);
-  const auto current = e.view().encounter; const auto queued = e.view().encounterQueue[0];
-  CHECK(e.selectRoute(Route::Johto) == CommandResult::Applied);
-  sameEncounter(e.view().encounter, current); sameEncounter(e.view().encounterQueue[0], queued);
-}
-static void throwBufferedThreshold() {
-  MemoryStore store; Engine e(store); CHECK(e.begin() == CommandResult::Applied);
-  CHECK(e.chooseStarter(1) == CommandResult::Applied);
-  CHECK(steps(e, e.view().encounterTarget, 1) == CommandResult::Applied);
-  win(e);
-  CHECK(steps(e, e.view().encounterTarget - 1, 1) == CommandResult::Applied);
-  const auto current = e.view().encounter;
-  CHECK(e.beginThrow(AttemptKey(current.id, 1), 0) == CommandResult::Applied);
-  StepEvent step; step.partner = 1; step.batchId = e.view().lastStepBatch + 1; step.clock = clockFor(e);
-  CHECK(e.observeSteps(&step, 1, 777) == CommandResult::Deferred);
-  store.before = true;
-  CHECK(e.tick(e.throwView().targetMs + 181, clockFor(e)) == CommandResult::StorageError);
-  CHECK(!e.view().encounterQueueSize && e.view().encounter.usedBalls == 0);
-  const auto frozen = store.attempt;
-  CHECK(e.retrySave() == CommandResult::StorageError && store.attempt == frozen);
-  store.before = false; CHECK(e.retrySave() == CommandResult::Applied);
-  CHECK(e.view().encounterQueueSize == 1 && e.view().encounter.usedBalls == 1);
-  sameEncounter(e.view().encounter, current);
-  CHECK(e.view().encounterQueue[0].seed == 777 && pendingEncounterCount(e.view()) == 1);
-}
+
 int main() {
-  capacityAndFifo(); retryAndRecovery(); semanticCorruption(); schema8Migration(); exhaustedPool();
-  throwBufferedThreshold(); drainBankedQueue();
-  std::printf("encounter queue: %u checks passed\n", checks);
+  (void)&seedFor;
+  singleEncounterAndDailyLimit();
+  batchCrossingResetsCredit();
+  timeUnknownPausesExploration();
+  schema10QueueMigration();
+  schema11Codec();
+  std::printf("encounter rules: %u checks passed\n", checks);
 }

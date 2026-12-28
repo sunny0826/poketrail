@@ -21,6 +21,9 @@ bool homeTodayKnown(const Save& s) {
   return c.trusted && c.anchor.trusted && !c.pending.active && !c.anomaly &&
          s.today.dayKey && s.today.dayKey == c.anchor.dayKey && s.today.epoch == c.calibrationEpoch;
 }
+bool explorationPaused(const Save& s) {
+  return !clockKnown(s) || s.phase != Phase::Walking || s.today.encounters >= kDailyEncounterLimit;
+}
 void formatSteps(uint64_t value, char* output, size_t size) {
   char digits[24]; snprintf(digits, sizeof(digits), "%llu", static_cast<unsigned long long>(value));
   const int length = strlen(digits);
@@ -151,7 +154,8 @@ bool Screens::exploration(const ScreenState& s, const Engine& engine, uint32_t n
   homeRegionPill(save.route, s.pressedAux == PressedAux::HomeRegion);
   captureBadge(save, 318, 81);
   encounterBadge(save, 366, 110, encounterWaiting(save) && s.pressedAux == PressedAux::HomeEncounter);
-  progress(save.explorationCredit, save.encounterTarget, 361, theme::routeColor(save.route));
+  progress(explorationPaused(save) ? 0 : save.explorationCredit, save.encounterTarget, 361,
+           theme::routeColor(save.route));
   drawHomeToday(language_, save, homeTodayKnown(save));
   drawHomeFooter(language_, computeHomeFooter(engine));
   return rendered;
@@ -235,6 +239,8 @@ bool Screens::drawHome(const ScreenState& s, const Engine& engine, uint32_t now,
                                capturedCount != snap_.capturedCount;
     const bool progressChanged = save.explorationCredit != snap_.explorationCredit ||
                                  save.encounterTarget != snap_.encounterTarget ||
+                                 save.today.encounters != snap_.todayEncounters ||
+                                 explorationPaused(save) != snap_.homeProgressPaused ||
                                  save.route != snap_.route;
     const bool todayChanged = todayKnown != snap_.todayKnown ||
                               (todayKnown && (save.today.steps != snap_.todaySteps ||
@@ -266,7 +272,8 @@ bool Screens::drawHome(const ScreenState& s, const Engine& engine, uint32_t now,
         M5.Display.clearClipRect();
       }
       clearRegion(133, 362, 212, 4, theme::kBackground);
-      progress(save.explorationCredit, save.encounterTarget, 361, theme::routeColor(save.route));
+      progress(explorationPaused(save) ? 0 : save.explorationCredit, save.encounterTarget, 361,
+               theme::routeColor(save.route));
       if (todayChanged) { clearRegion(40, 370, 388, 48, theme::kBackground); drawHomeToday(language_, save, todayKnown); }
       if (footerChanged) { clearRegion(40, 418, 388, 20, theme::kBackground); drawHomeFooter(language_, footerKind); }
     } else {
@@ -317,7 +324,8 @@ bool Screens::drawHome(const ScreenState& s, const Engine& engine, uint32_t now,
         if (progressChanged) {
           restoreHomeScene(133, 361, 212, 1);
           clearRegion(133, 362, 212, 4, theme::kBackground);
-          progress(save.explorationCredit, save.encounterTarget, 361, theme::routeColor(save.route));
+          progress(explorationPaused(save) ? 0 : save.explorationCredit, save.encounterTarget, 361,
+                   theme::routeColor(save.route));
         }
         if (todayChanged) { clearRegion(40, 370, 388, 48, theme::kBackground); drawHomeToday(language_, save, todayKnown); }
         if (footerChanged) { clearRegion(40, 418, 388, 20, theme::kBackground); drawHomeFooter(language_, footerKind); }
@@ -332,6 +340,8 @@ bool Screens::drawHome(const ScreenState& s, const Engine& engine, uint32_t now,
   snap_.encounterWaiting = waiting;
   snap_.explorationCredit = save.explorationCredit;
   snap_.encounterTarget = save.encounterTarget;
+  snap_.todayEncounters = save.today.encounters;
+  snap_.homeProgressPaused = explorationPaused(save);
   snap_.todayKnown = todayKnown;
   snap_.todaySteps = save.today.steps;
   snap_.todayComplete = save.today.complete;

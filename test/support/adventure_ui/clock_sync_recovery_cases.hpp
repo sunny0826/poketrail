@@ -20,7 +20,8 @@ void lostClockDraft() {
   const unsigned writes = p.clockWrites;
   p.rtcValid = false;
   Runtime reboot(store, p); start(reboot);
-  openMenu(reboot, p); select(reboot, p, MenuItem::Settings); select(reboot, p, 0);
+  check(reboot.screen().page == Page::DateWelcome, "invalid RTC stays on the date gate");
+  select(reboot, p, 0);
   const auto& screen = reboot.screen();
   check(screen.page == Page::Clock && screen.clockNeedsSync, "invalid RTC draft is explicitly uncalibrated");
   check(screen.civil.year == 2026 && screen.civil.month == 10 && screen.civil.day == 22 &&

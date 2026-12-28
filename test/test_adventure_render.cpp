@@ -56,13 +56,19 @@ void verifyPartialEq(Screens& c, const ScreenState& s, const Engine& e,
 void seedHomeFixture(MemoryStore& store, Phase phase, uint8_t queueCount, bool evolvable, bool captureBadges) {
   Save s; s.bootGeneration = 1; s.starter = s.partner = 1;
   setOwned(s, 1); setRegistered(s, 1); s.rosterRevision = 1; s.encounterTarget = 300;
-  const uint64_t encCount = phase == Phase::Walking ? 0u : uint64_t(1 + queueCount);
+  const uint64_t encCount = phase == Phase::Walking ? 0u : 1u;
   s.explorationSpent = encCount * 300u;
   s.totalSteps = captureBadges ? 105000u : std::max<uint64_t>(evolvable ? 7500u : 500u, s.explorationSpent);
   s.explorationCredit = s.totalSteps - s.explorationSpent;
   s.undatedSteps = captureBadges ? s.totalSteps - 5200u : s.totalSteps;
   s.progress[0].walked = evolvable ? 7500u : 500u;
   s.route = Route::Hoenn; s.phase = phase; s.nextEncounterId = 1 + encCount;
+  s.clock.calibrated = s.clock.trusted = true; s.clock.offsetMinutes = 0;
+  s.clock.dayHighWater = 20261022;
+  s.clock.anchor.trusted = true; s.clock.anchor.utcSeconds = 1792627200LL;
+  s.clock.anchor.offsetMinutes = 0; s.clock.anchor.dayKey = 20261022;
+  s.clock.anchor.bootGeneration = 1; s.clock.anchor.calibrationEpoch = 0;
+  s.today.dayKey = 20261022; s.today.epoch = 0; s.today.complete = true;
   if (phase != Phase::Walking) {
     const uint16_t sp = chooseEncounter(s, Route::Hoenn, 7);
     check(sp != 0, "Hoenn species");
@@ -73,7 +79,6 @@ void seedHomeFixture(MemoryStore& store, Phase phase, uint8_t queueCount, bool e
     Encounter q; q.id = 2 + i; q.partner = 1; q.route = Route::Hoenn; q.seed = 11 + i;
     q.species = chooseEncounter(s, Route::Hoenn, q.seed);
     check(q.species != 0, "queued species");
-    s.encounterQueue[s.encounterQueueSize++] = q;
   }
   if (captureBadges) {
     const int64_t utc = 1792670400LL; const uint32_t day = 20261022u;
@@ -145,7 +150,7 @@ void homeTouchGeometryAndDraws() {
     };
     checkEmpty(Phase::Walking, 0, false, "walking empty");
     checkEmpty(Phase::ThrowReady, 0, false, "ThrowReady 0-queue empty");
-    checkEmpty(Phase::ThrowReady, 2, true, "ThrowReady queued active");
+    checkEmpty(Phase::ThrowReady, 2, false, "ThrowReady no queued badge");
     checkEmpty(Phase::Resolved, 2, false, "Resolved empty");
   }
   {
@@ -179,7 +184,7 @@ void homeTouchGeometryAndDraws() {
           rendered_text::contains("首次捕获", theme::kGold) &&
           rendered_text::contains("每日：1千 3千 5千步", theme::kGold) &&
           rendered_text::contains("累计：1万 5万 10万步", theme::kGold) &&
-          rendered_text::contains("下一场遭遇 (5)", theme::kGold), "zh result text");
+          rendered_text::contains("确认结果 · 继续探索", theme::kGold), "zh result text");
     s.pressedIndex = 0; verifyPartialEq(cached, s, e, 1020, "result-zh-row");
     s.pressedIndex = -1; s.pressedAux = PressedAux::Back; verifyPartialEq(cached, s, e, 1040, "result-zh-back");
     s.pressedAux = PressedAux::None; verifyPartialEq(cached, s, e, 1060, "result-zh-up");
@@ -192,7 +197,7 @@ void homeTouchGeometryAndDraws() {
           rendered_text::contains("First catch", theme::kGold) &&
           rendered_text::contains("Daily: 1k 3k 5k steps", theme::kGold) &&
           rendered_text::contains("Total: 10k 50k 100k steps", theme::kGold) &&
-          rendered_text::contains("Next encounter (12)", theme::kGold), "en result text");
+          rendered_text::contains("Confirm · Keep exploring", theme::kGold), "en result text");
   }
 }
 void dragCancelHome(Runtime& r, TestPlatform& p, int sx, int sy, PressedAux expected, const char* what) {
@@ -239,17 +244,17 @@ void homeAndResultRuntimePaths() {
     check(rr.screen().page == Page::Error && rr.engine().savePending() && rr.engine().view().phase == Phase::Resolved,
           "failed Result top-back enters Error");
     resStore.fail = false; select(rr, rp, 0);
-    check(rr.screen().page == Page::Home && rr.engine().view().encounter.id == 2 &&
-          rr.engine().view().phase == Phase::EncounterReady, "retry promotes next encounter");
+    check(rr.screen().page == Page::Home && !rr.engine().view().encounter.id &&
+          rr.engine().view().phase == Phase::Walking, "retry acknowledges the result into walking");
   }
   {
     MemoryStore resStore; seedHomeFixture(resStore, Phase::Resolved, 0, false, false);
     TestPlatform rp; Runtime rr(resStore, rp); start(rr);
     check(rr.screen().page == Page::Result && rendered_text::contains("确认结果 · 继续探索", theme::kGold),
-          "empty queue Result shows AcceptResult");
+          "single encounter Result shows AcceptResult");
     tap(rr, rp, 233, 35);
     check(rr.screen().page == Page::Home && rr.engine().view().phase == Phase::Walking,
-          "top back on empty queue Result returns Home");
+          "top back on single Result returns Home");
   }
 }
 }

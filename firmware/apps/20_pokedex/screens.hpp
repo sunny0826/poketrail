@@ -259,6 +259,7 @@ class Screens {
     bool evoRevealed = false;
     bool homePartnerRendered = false;
     bool homeEvolvable = false;
+    bool homeProgressPaused = false;
     bool todayKnown = false;
     bool todayComplete = false;
     bool clockTrusted = false;
@@ -287,6 +288,7 @@ class Screens {
     uint8_t countdown = 0;
     uint8_t throwPromptKind = 0;
     uint8_t homeFooterKind = 0;
+    uint8_t todayEncounters = 0;
     uint8_t todayMilestonesMask = 0;
     uint8_t achievementsMask = 0;
     uint8_t selectedDayMilestonesMask = 0;

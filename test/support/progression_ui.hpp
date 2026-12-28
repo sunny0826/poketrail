@@ -76,8 +76,22 @@ class HostPlatform : public Platform {
     input.held = input.held || input.touchDown;
     return input;
   }
-  device_clock::Reading readClock() override { return {}; }
-  device_clock::Reading writeClock(int64_t) override { return {}; }
+  bool clockWritten = false;
+  int64_t writtenUtc = 0;
+  uint32_t writtenAtMs = 0;
+  device_clock::Reading readClock() override {
+    device_clock::Reading reading = {};
+    reading.valid = true;
+    if (clockWritten)
+      reading.utcSeconds = writtenUtc + (int64_t(now()) - int64_t(writtenAtMs)) / 1000;
+    else
+      reading.utcSeconds = 1792670400LL + int64_t(now()) / 1000;
+    return reading;
+  }
+  device_clock::Reading writeClock(int64_t utc) override {
+    clockWritten = true; writtenUtc = utc; writtenAtMs = now();
+    return readClock();
+  }
   unsigned feedbacks = 0;
   uint16_t lastFeedback = 0;
   void feedback(uint16_t ms) override { ++feedbacks; lastFeedback = ms; vibrationEnd = now() + ms; }
@@ -145,11 +159,46 @@ void walk(Runtime& runtime, HostPlatform& platform, unsigned cycles) {
   }
   platform.z = 1;
 }
+inline ClockReading clockReadingFor(const Engine& engine) {
+  ClockReading r; r.bootGeneration = engine.view().bootGeneration;
+  const Save& s = engine.view();
+  if (!s.clock.calibrated || s.clock.anomaly || s.clock.pending.active || !s.today.dayKey) return r;
+  r.trusted = true; r.offsetMinutes = s.clock.offsetMinutes; r.calibrationEpoch = s.clock.calibrationEpoch;
+  if (s.clock.anchor.trusted && s.clock.anchor.dayKey == s.today.dayKey &&
+      s.clock.anchor.calibrationEpoch == s.clock.calibrationEpoch &&
+      s.clock.anchor.offsetMinutes == s.clock.offsetMinutes) {
+    r.utcSeconds = s.clock.anchor.utcSeconds; r.dayKey = s.clock.anchor.dayKey;
+    r.monotonicMs = s.clock.anchor.monotonicMs;
+    return r;
+  }
+  const uint32_t day = s.today.dayKey;
+  pokedex::calendar::CivilTime civil = {int(day / 10000), int(day / 100 % 100), int(day % 100), 12, 0, 0};
+  if (!pokedex::calendar::toUtc(civil, s.clock.offsetMinutes, r.utcSeconds)) return ClockReading();
+  r.dayKey = day; r.monotonicMs = s.clock.anchor.monotonicMs;
+  return r;
+}
+inline void trustClock(Engine& engine) {
+  if (engine.ready() && !engine.view().clock.trusted) {
+    const ClockReading r = clockReadingFor(engine);
+    if (r.trusted) engine.adoptClock(r);
+  }
+}
+inline void calibrateFixture(Engine& engine) {
+  ClockReading target;
+  target.trusted = true;
+  target.utcSeconds = 1792670400LL;
+  target.offsetMinutes = 0;
+  target.dayKey = 20261022;
+  target.bootGeneration = engine.view().bootGeneration;
+  target.monotonicMs = host_time_ms;
+  check(engine.beginClockChange(1, ClockChangeMode::Normal, target) == CommandResult::Applied &&
+        engine.finishClockChange(1, target) == CommandResult::Applied, "fixture clock calibrated");
+}
 void step(Engine& engine, uint16_t partner, unsigned count) {
+  trustClock(engine);
   for (unsigned i = 0; i < count; ++i) {
     StepEvent event; event.batchId = engine.view().lastStepBatch + 1; event.partner = partner;
-    event.clock.bootGeneration = engine.view().bootGeneration;
-    event.clock.monotonicMs = uint32_t(event.batchId * 20);
+    event.clock = clockReadingFor(engine);
     auto result = engine.observeSteps(&event, 1, 7);
     check(result == CommandResult::Applied, "fixture uses public step events");
   }
@@ -158,6 +207,12 @@ void legacyOwned(MemoryStore& store, const std::vector<uint16_t>& ids, uint16_t 
   Save save; save.schema = 1; save.route = Route::Forest; save.bootGeneration = 1; save.starter = 1; save.partner = partner;
   save.encounter.ruleVersion = 1;
   for (auto& attempt : save.encounter.attempts) attempt.ruleVersion = 1;
+  save.clock.calibrated = true; save.clock.trusted = true; save.clock.offsetMinutes = 0;
+  save.clock.dayHighWater = 20261022;
+  save.clock.anchor.trusted = true; save.clock.anchor.utcSeconds = 1792670400LL;
+  save.clock.anchor.offsetMinutes = 0; save.clock.anchor.dayKey = 20261022;
+  save.clock.anchor.bootGeneration = 1; save.clock.anchor.calibrationEpoch = 0;
+  save.today.dayKey = 20261022; save.today.epoch = 0; save.today.complete = true;
   setOwned(save, 1);
   for (uint16_t id : ids) {
     if (id == 1) continue;
